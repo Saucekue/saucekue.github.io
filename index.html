@@ -58,6 +58,9 @@ li.done::after{content:"";position:absolute;left:9px;top:12px;width:5px;height:9
 li.now{font-weight:600;color:var(--glow)}
 li.now::before{border-color:var(--glow);background:var(--glow);animation:glow 2s ease-in-out infinite}
 @keyframes glow{50%{box-shadow:0 0 0 6px #ffc76b33}}
+.part{display:block;color:var(--soft);font-weight:400;font-size:14.5px;font-variant-numeric:tabular-nums}
+.part i{display:block;height:6px;margin:5px 0 4px;border-radius:3px;background:var(--line);overflow:hidden}
+.part i b{display:block;height:100%;border-radius:3px;background:var(--glow)}
 .sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 footer{max-width:1120px;margin:auto;padding:44px 24px 40px;color:var(--dim);font-size:14px}
 @media (max-width:520px){
@@ -190,7 +193,11 @@ function draw(id, name, d) {
   if (stale) box.classList.add("stale");
   who.append(el("span", "", over ? "No video in progress" : stale ? `No news for ${span(age)}` : age < 90 ? "Updated just now" : `Updated ${span(age)} ago`));
   const frames = d.total > 0 && d.frames > 0, a = frames ? d.frames : done, b = (frames ? d.total : steps.length) || 1;
-  const pct = Math.min(100, Math.floor(100 * a / b)), left = d.left ? d.left - age : 0;
+  // A step can carry its own progress; the render step takes it from the frames.
+  const part = ([text, state, p]) => state !== "now" ? null : p?.total > 0 || p?.note ? p : frames && /render/i.test(text) ? {done: d.frames, total: d.total, unit: "frames"} : null;
+  const share = p => p?.total > 0 ? Math.min(1, (p.done || 0) / p.total) : 0;
+  const begun = frames ? 0 : steps.reduce((n, s) => n + share(part(s)), 0);
+  const pct = Math.min(100, Math.floor(100 * (a + begun) / b)), left = d.left ? d.left - age : 0;
 
   const fill = el("div", "fill"), pic = media[id].shot;
   screen.setAttribute("role", "progressbar"); screen.setAttribute("aria-valuenow", pct); screen.setAttribute("aria-label", `${name} progress`);
@@ -204,7 +211,16 @@ function draw(id, name, d) {
   const more = over ? `Last video, updated ${span(age)} ago` : !stale && a < b && left > 0 ? `About ${span(left)} left on the render` : "";
   if (more) text.append(el("p", "left", more));
   const v = media[id].voice?.node; if (v !== voice.firstChild) voice.replaceChildren(...(v ? [v] : []));
-  list.replaceChildren(...steps.map(([t, state]) => { const li = el("li", state in WORDS ? state : "next", t); li.append(el("span", "sr", ": " + (WORDS[state] || WORDS.next))); return li; }));
+  list.replaceChildren(...steps.map(s => {
+    const [t, state] = s, p = part(s), li = el("li", state in WORDS ? state : "next", t); li.append(el("span", "sr", ": " + (WORDS[state] || WORDS.next)));
+    if (p) {
+      const box = el("span", "part");
+      if (p.total > 0) { const bar = el("i"), fill = el("b"); fill.style.width = 100 * share(p) + "%"; bar.append(fill); box.append(bar, `${num(p.done || 0)} of ${num(p.total)}${p.unit ? " " + p.unit : ""}${p.note ? ": " : ""}`); }
+      if (p.note) box.append(p.note);
+      li.append(box);
+    }
+    return li;
+  }));
 }
 
 // The town in the header: one window lights up for every finished step.

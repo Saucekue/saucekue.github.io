@@ -10,6 +10,9 @@ settings.json, read again on every round, so a new episode only needs new lines 
      "frames": "D:/.../ep16_final_frames",       optional: folder with finished frames, the newest one is sent
      "voice": "C:/.../voiceover_final.wav"}      optional: the narrator alone, NEVER a mix with songs
 
+A step in /state is [text, "done"|"now"|"next"], and may have a third part with its own progress, every field optional:
+    ["Animate all shots", "now", {"done": 34, "total": 83, "unit": "shots", "note": "Bean climbs the wall"}]
+
 Everything is locked: the title, the "now" line, the steps, the frame counts, the newest frame (made small) and the voice
 are encrypted here with AES-256-GCM, with a key made from the site's login (PBKDF2), and only leave this PC like that. Only
 the time of the last update is public. Until somebody has logged in on this PC nothing is sent. The password itself is never stored or sent;
@@ -59,13 +62,22 @@ def count(v):
     return max(0, int(v)) if isinstance(v, (int, float)) else 0
 
 
+def step(s):
+    out = [str(s[0])[:200], s[1] if s[1] in ("done", "now", "next") else "next"]
+    if len(s) > 2 and isinstance(s[2], dict):
+        p = {k: count(s[2].get(k)) for k in ("done", "total")}
+        p.update({k: str(s[2].get(k) or "")[:n] for k, n in (("unit", 30), ("note", 120))})
+        out.append({k: v for k, v in p.items() if v or k == "done"})
+    return out
+
+
 def read(page):
     d = json.loads(get(page + "/state"))
     title = d.get("title")
     if not title:
         m = re.search(r"<title>(.*?)</title>", get(page + "/"), re.S | re.I)
         title = html.unescape(m[1]).strip() if m else ""
-    steps = [[str(s[0])[:200], s[1] if s[1] in ("done", "now", "next") else "next"] for s in d.get("steps", [])[:40]]
+    steps = [step(s) for s in d.get("steps", [])[:40]]
     return dict(title=str(title)[:120], now=str(d.get("now") or "")[:400], steps=steps,
                 frames=count(d.get("frames")), total=count(d.get("total")), left=count(d.get("left")) or None)
 
