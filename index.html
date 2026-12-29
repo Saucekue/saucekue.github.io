@@ -27,14 +27,16 @@ section{min-width:0;display:grid;grid-template-columns:190px minmax(0,1fr);grid-
 .screen.pic .fill{height:auto!important;top:auto;left:0;right:auto;width:var(--p);bottom:0;min-height:6px}
 .screen.pic .fill .pct{display:none}
 audio{display:block;width:100%;margin-top:14px}
-form{max-width:1120px;margin:auto;padding:28px 24px 0}
-form[hidden]{display:none}
-label{display:block;margin-bottom:6px}
+form{max-width:1120px;margin:auto;padding:36px 24px 0}
+[hidden]{display:none!important}
+label{display:block;margin-bottom:8px;font:600 24px/1.2 Fredoka,"Segoe UI",system-ui,sans-serif}
 .row{display:flex;flex-wrap:wrap;gap:10px}
 input,button{font:inherit;border-radius:10px;padding:9px 14px;border:2px solid var(--line)}
 input{flex:0 1 300px;min-width:0;background:var(--screen);color:var(--text)}
 button{background:var(--glow);border-color:var(--glow);color:var(--ink);font-weight:600;cursor:pointer}
 button:disabled{opacity:.6;cursor:wait}
+footer{display:flex;flex-wrap:wrap;gap:4px 18px}
+#bye{padding:0;border:0;border-radius:4px;background:none;color:var(--soft);font-weight:400;text-decoration:underline}
 :focus-visible{outline:3px solid #fff;outline-offset:2px}
 #say{margin-top:8px;color:var(--soft)}
 #say a{color:var(--glow)}
@@ -67,13 +69,13 @@ section{grid-template-columns:116px minmax(0,1fr);gap:0 18px}
 <body>
 <header><h1>What Town and Town2 are making</h1><svg id="town" viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg></header>
 <form id="lock" hidden>
-<label for="pw">Log in to see the pictures and hear the voice</label>
+<label for="pw">Log in</label>
 <input type="text" name="username" value="zeraphim.tech" autocomplete="username" hidden>
 <div class="row"><input id="pw" type="password" autocomplete="current-password" placeholder="Password" required><button>Log in</button></div>
 <p id="say" role="status"></p>
 </form>
-<main id="chats"></main>
-<footer id="foot" role="status">Loading…</footer>
+<main id="chats" hidden></main>
+<footer><span id="foot" role="status">Loading…</span><button id="bye" type="button" hidden>Log out</button></footer>
 <script>
 const REPO = "Saucekue/saucekue.github.io";
 const CHATS = [["town", "Town"], ["town2", "Town2"]];
@@ -112,56 +114,80 @@ for (const [id] of CHATS) {
   parts[id] = {box, screen, text, voice, list}; media[id] = {};
 }
 
-// Pictures and voice arrive encrypted (AES-GCM). The password stays in this tab; only the key made from it is kept, in memory.
-let password = null; const keys = {}, commit = {};
-const bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-async function keyFor(salt, rounds) {
+// Everything arrives encrypted (AES-GCM). After one login this browser keeps the key made from the password, in a form
+// that can be used but not read out; the password itself is never kept.
+const $ = q => document.querySelector(q), bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+let key = null; const commit = {}, latest = {};
+function store(mode, run) {
+  return new Promise((ok, no) => {
+    const o = indexedDB.open("town", 1); o.onupgradeneeded = () => o.result.createObjectStore("keys"); o.onerror = () => no(o.error);
+    o.onsuccess = () => { const q = run(o.result.transaction("keys", mode).objectStore("keys")); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); };
+  }).catch(() => null);      // private windows may not allow it: then the login lasts until the tab closes
+}
+async function keyFrom(password, {salt, rounds}) {
   const raw = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt: bytes(salt), iterations: rounds}, raw, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+  return crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt: bytes(salt), iterations: Math.min(rounds, 5e6)}, raw, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+}
+// null: couldn't be fetched. Throws OperationError when the key doesn't fit.
+async function unlock(id, kind, k) {
+  const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${commit[id] || "status-" + id}/${kind}.bin`);
+  if (!r.ok) return null;
+  const data = new Uint8Array(await r.arrayBuffer());
+  return crypto.subtle.decrypt({name: "AES-GCM", iv: data.slice(0, 12), additionalData: new TextEncoder().encode(`${id}/${kind}`)}, k, data.slice(12));
 }
 async function open(id) {
-  const lock = seen[id]?.locked, m = media[id]; let ok = true;
+  const d = latest[id], lock = d?.locked, m = media[id];
+  if (!lock?.state) { seen[id] = d; return; }           // a PC that still runs the old script
+  if (!key) return;
+  const plain = await unlock(id, "state", key); if (!plain) return;
+  seen[id] = {...JSON.parse(new TextDecoder().decode(plain)), updated: d.updated};
   for (const kind of ["shot", "voice"]) {
-    if (!lock?.[kind] || !password) { if (m[kind]) { URL.revokeObjectURL(m[kind].url); delete m[kind]; } continue; }
-    if (m[kind]?.mark === lock.salt + lock[kind]) continue;
-    try {
-      const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${commit[id] || "status-" + id}/${kind}.bin`);
-      if (!r.ok) continue;
-      const data = new Uint8Array(await r.arrayBuffer());
-      keys[lock.salt] ||= await keyFor(lock.salt, Math.min(lock.rounds, 5e6));
-      const plain = await crypto.subtle.decrypt({name: "AES-GCM", iv: data.slice(0, 12), additionalData: new TextEncoder().encode(`${id}/${kind}`)}, keys[lock.salt], data.slice(12));
-      const url = URL.createObjectURL(new Blob([plain], {type: kind === "shot" ? "image/jpeg" : "audio/mpeg"}));
-      const node = el(kind === "shot" ? "img" : "audio"); node.src = url;
-      if (kind === "shot") node.alt = "Newest finished frame"; else { node.controls = true; node.setAttribute("aria-label", "Narrator's voice"); }
-      if (m[kind]) URL.revokeObjectURL(m[kind].url);
-      m[kind] = {mark: lock.salt + lock[kind], url, node};
-    } catch (e) { if (e.name === "OperationError") ok = false; }
+    if (m[kind]?.mark === lock[kind]) continue;
+    const data = lock[kind] && await unlock(id, kind, key); if (lock[kind] && !data) continue;
+    if (m[kind]) { URL.revokeObjectURL(m[kind].url); delete m[kind]; }
+    if (!data) continue;
+    const url = URL.createObjectURL(new Blob([data], {type: kind === "shot" ? "image/jpeg" : "audio/mpeg"})), node = el(kind === "shot" ? "img" : "audio");
+    node.src = url;
+    if (kind === "shot") node.alt = "Newest finished frame"; else { node.controls = true; node.setAttribute("aria-label", "Narrator's voice"); }
+    m[kind] = {mark: lock[kind], url, node};
   }
-  return ok;
 }
-const $ = q => document.querySelector(q);
-function lockForm() {
-  const any = CHATS.some(([id]) => seen[id]?.locked), open = CHATS.some(([id]) => media[id].shot || media[id].voice);
-  $("#lock").hidden = !any || open;
-  if (any && !window.isSecureContext && !$("#say a")) {
-    const a = el("a", "", "Open the secure page"); a.href = "https://" + location.host; $("#say").replaceChildren(a, " to log in. Logging in is switched off on this one."); $("#pw").disabled = $("#lock button").disabled = true;
+const anyLock = () => CHATS.map(([id]) => latest[id]?.locked).find(l => l?.state);
+function gate() {
+  const out = !!anyLock() && !key;
+  $("#lock").hidden = !out; $("#chats").hidden = out || !Object.keys(latest).length; $("#foot").hidden = out; $("#bye").hidden = !key;
+  if (out && !window.isSecureContext && !$("#say a")) {
+    const a = el("a", "", "Open the secure page"); a.href = "https://" + location.host;
+    $("#say").replaceChildren(a, " to log in. Logging in is switched off on this one."); $("#pw").disabled = $("#lock button").disabled = true;
   }
+}
+const other = {};             // chats whose PC uses a different password
+async function openAll() {
+  let failed = false, fits = 0, wrong = 0;
+  await Promise.all(CHATS.map(async ([id]) => {
+    try { await open(id); other[id] = false; if (key && latest[id]?.locked?.state) fits++; }
+    catch (e) { if (e.name === "OperationError") { wrong++; other[id] = true; } else failed = true; }
+  }));
+  if (key && wrong && !fits && !failed) { key = null; await store("readwrite", s => s.clear()); $("#say").textContent = "The password has changed. Please log in again."; }
+  paint(); return failed;
 }
 $("#lock").addEventListener("submit", async e => {
   e.preventDefault(); const b = $("#lock button"); b.disabled = true; $("#say").textContent = "Logging in…";
-  password = $("#pw").value; for (const k in keys) delete keys[k];
-  const good = await Promise.all(CHATS.map(([id]) => open(id)));
-  b.disabled = false; paint();
-  const got = CHATS.some(([id]) => media[id].shot || media[id].voice);
-  if (got) $("#pw").value = ""; else password = null;
-  $("#say").textContent = got ? "" : good.includes(false) ? "That password isn't right. Check it and try again." : "Couldn't load them from GitHub. Try again in a minute.";
+  try {
+    const k = await keyFrom($("#pw").value, anyLock()), tries = CHATS.map(c => c[0]).filter(id => latest[id]?.locked?.state);
+    const got = await Promise.all(tries.map(id => unlock(id, "state", k).then(d => d ? "yes" : "net", e => e.name === "OperationError" ? "no" : "net")));
+    if (got.includes("yes")) { key = k; $("#pw").value = $("#say").textContent = ""; await store("readwrite", s => s.put(k, "key")); await openAll(); }
+    else $("#say").textContent = got.includes("net") ? "Couldn't reach GitHub. Try again in a minute." : "That password isn't right. Check it and try again.";
+  } catch { $("#say").textContent = "Something went wrong. Reload the page and try again."; }
+  b.disabled = false;
 });
+$("#bye").addEventListener("click", async () => { await store("readwrite", s => s.clear()); location.reload(); });
 
 function draw(id, name, d) {
   const {box, screen, text, voice, list} = parts[id], who = el("div", "who");
   box.className = "";
   who.append(el("b", "", name));
-  if (!d) { text.replaceChildren(who, el("p", "now", "No progress sent yet.")); return; }
+  if (!d) { text.replaceChildren(who, el("p", "now", other[id] ? "This PC uses a different password." : "No progress sent yet.")); return; }
   const steps = d.steps || [], done = steps.filter(s => s[1] === "done").length;
   // Between videos nothing is sent, so old news about a finished video is normal.
   const age = Date.now() / 1000 - d.updated, over = steps.length > 0 && done === steps.length, stale = !over && age > STALE;
@@ -199,16 +225,16 @@ function town() {
   spots = spots.map((p, i) => [p, (i * 37) % 101 / 101 + Math.abs(p[0] - 600) / 500]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
   document.querySelector("#town").innerHTML = shapes + spots.map(([x, y], i) => `<rect class="w${i < lit ? " on" : ""}" x="${x}" y="${y}" width="11" height="13" rx="2"/>`).join("");
 }
-const paint = () => { CHATS.forEach(([id, name]) => draw(id, name, seen[id])); town(); lockForm(); };
+const paint = () => { CHATS.forEach(([id, name]) => draw(id, name, seen[id])); town(); gate(); };
 
 async function go() {
   if (document.hidden) return;
   const ids = await commits(); let failed = false;
-  await Promise.all(CHATS.map(async ([id]) => { try { const d = await load(id, ids[id]); if (d && (!seen[id] || d.updated >= seen[id].updated)) { seen[id] = d; commit[id] = ids[id]; if (password) await open(id); } } catch { failed = true; } }));
-  paint();
+  await Promise.all(CHATS.map(async ([id]) => { try { const d = await load(id, ids[id]); if (d && (!latest[id] || d.updated >= latest[id].updated)) { latest[id] = d; commit[id] = ids[id]; } } catch { failed = true; } }));
+  failed = await openAll() || failed;
   document.querySelector("#foot").textContent = failed ? "Couldn't reach GitHub for the latest progress. Trying again shortly." : "This page refreshes by itself.";
 }
-go(); setInterval(go, EVERY); setInterval(paint, 30e3);
+store("readonly", s => s.get("key")).then(k => { key = k || null; go(); setInterval(go, EVERY); setInterval(paint, 30e3); });
 document.addEventListener("visibilitychange", go);
 </script>
 </body>

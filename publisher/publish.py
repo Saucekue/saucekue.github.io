@@ -2,7 +2,7 @@
 
     python publish.py --set-password             once per PC, typed by the owner in their own terminal window
     python publish.py town2 settings.json        keep sending
-    python publish.py town2 settings.json --show    print what would be public, and which files would go locked; send nothing
+    python publish.py town2 settings.json --show    print what would be sent; send nothing
     python publish.py town2 settings.json --once    send one time
 
 settings.json, read again on every round, so a new episode only needs new lines here:
@@ -10,23 +10,24 @@ settings.json, read again on every round, so a new episode only needs new lines 
      "frames": "D:/.../ep16_final_frames",       optional: folder with finished frames, the newest one is sent
      "voice": "C:/.../voiceover_final.wav"}      optional: the narrator alone, NEVER a mix with songs
 
-Public: the title, the "now" line, the steps and the frame counts.
-Locked: the newest frame (made small) and the voice. They are encrypted here with AES-256-GCM, with a key made from the
-password (PBKDF2), and only leave this PC like that. Without a password they are not sent at all. The password itself is
-never stored or sent; key.json next to this script holds the key and must stay on this PC.
+Everything is locked: the title, the "now" line, the steps, the frame counts, the newest frame (made small) and the voice
+are encrypted here with AES-256-GCM, with a key made from the password (PBKDF2), and only leave this PC like that. Only
+the time of the last update is public. Without a password nothing is sent. The password itself is never stored or sent;
+key.json next to this script holds the key and must stay on this PC.
 File names are never sent. Everything goes to the branch status-<name>, replaced each time; no other branch is touched
-and project files are only read. Locked files need: pip install cryptography pillow imageio-ffmpeg"""
+and project files are only read. Needs: pip install cryptography pillow imageio-ffmpeg"""
 import argparse, base64, getpass, hashlib, html, io, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.request
 
 REPO = "https://github.com/Saucekue/saucekue.github.io.git"
 KEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "key.json")
 CHECK, HEARTBEAT, PICTURE = 60, 300, 180     # seconds between looks, longest silence, time between pictures
 ROUNDS = 600_000
+SALT = "/MvvArd3hK5qh5zzHaEMOw=="        # the same on both PCs, so one login on the site opens both chats
 QUIET = {"creationflags": 0x00004000} if os.name == "nt" else {}      # below normal priority, the render goes first
 
 
 def set_password():
-    print("Pictures and voice are uploaded encrypted, but anyone can download the encrypted files and try passwords on\n"
+    print("Everything is uploaded encrypted, but anyone can download the encrypted files and try passwords on\n"
           "them, so it has to be a strong one. Use the SAME password on both PCs.\n")
     p = getpass.getpass("Password (nothing shows while you type; just press Enter to get a strong one made): ")
     if not p:
@@ -37,11 +38,10 @@ def set_password():
         sys.exit("Too short: use at least 14 characters, or press Enter to get one made.")
     elif getpass.getpass("Once more: ") != p:
         sys.exit("The two didn't match. Nothing was changed.")
-    salt = secrets.token_bytes(16)
-    key = hashlib.pbkdf2_hmac("sha256", p.encode("utf8"), salt, ROUNDS)
+    key = hashlib.pbkdf2_hmac("sha256", p.encode("utf8"), base64.b64decode(SALT), ROUNDS)
     with open(KEY, "w") as f:
-        json.dump(dict(salt=base64.b64encode(salt).decode(), key=base64.b64encode(key).decode()), f)
-    print("Done. This PC can now send locked pictures and voice.")
+        json.dump(dict(key=base64.b64encode(key).decode()), f)
+    print("Done. This PC can now send its progress.")
 
 
 def load_settings(path):
@@ -98,10 +98,8 @@ class Locked:
     """the encrypted files, made again only when their source has changed"""
     def __init__(self, name): self.name, self.src, self.out, self.time = name, {}, {}, {}
 
-    def update(self, settings):
-        if not os.path.exists(KEY):
-            self.out.clear(); self.src.clear(); return None
-        with open(KEY) as f: k = json.load(f)
+    def update(self, settings, state):
+        with open(KEY) as f: k = json.load(f)["key"]
         for kind, find, shrink in (("shot", newest_frame, small_picture), ("voice", lambda p: p, small_voice)):
             path = settings.get("frames" if kind == "shot" else "voice")
             if not path:
@@ -110,19 +108,19 @@ class Locked:
                 if kind == "shot" and self.src.get(kind, [None])[0] == path and time.time() - self.time.get(kind, 0) < PICTURE: continue
                 p = find(path)
                 if not p: self.out.pop(kind, None); self.src.pop(kind, None); continue
-                mark = [path, p, os.path.getmtime(p), k["salt"]]
+                mark = [path, p, os.path.getmtime(p), k]
                 if self.src.get(kind) == mark: continue
                 self.out[kind] = self.lock(k, kind, shrink(p)); self.src[kind] = mark; self.time[kind] = time.time()
             except Exception as e:
                 self.out.pop(kind, None); self.src.pop(kind, None)
                 print(time.strftime("%H:%M:%S"), f"{kind} left out:", e, flush=True)
-        if not self.out: return None
-        return dict(salt=k["salt"], rounds=ROUNDS, **{n: hashlib.sha256(b).hexdigest()[:16] for n, b in self.out.items()})
+        self.out["state"] = self.lock(k, "state", json.dumps(state, ensure_ascii=False).encode("utf8"))
+        return dict(salt=SALT, rounds=ROUNDS, **{n: hashlib.sha256(b).hexdigest()[:16] for n, b in self.out.items()})
 
     def lock(self, k, kind, data):
         from cryptography.hazmat.primitives.ciphers.aead import AESGCM
         nonce = secrets.token_bytes(12)
-        return nonce + AESGCM(base64.b64decode(k["key"])).encrypt(nonce, data, f"{self.name}/{kind}".encode())
+        return nonce + AESGCM(base64.b64decode(k)).encrypt(nonce, data, f"{self.name}/{kind}".encode())
 
 
 def git(folder, *a):
@@ -135,7 +133,7 @@ def git(folder, *a):
 
 def send(folder, name, state, files, repo):
     want = {"state.json": json.dumps(state, ensure_ascii=False).encode("utf8"), **{k + ".bin": v for k, v in files.items()}}
-    for n in ("state.json", "shot.bin", "voice.bin"):
+    for n in ("state.json", "state.bin", "shot.bin", "voice.bin"):
         p = os.path.join(folder, n)
         if n in want:
             with open(p, "wb") as f: f.write(want[n])
@@ -158,18 +156,19 @@ def main():
     if a.set_password: return set_password()
     if not a.settings: p.error("give the chat's name and the settings file")
     if a.show:
-        s = load_settings(a.settings); print("PUBLIC:", json.dumps(read(s["page"]), indent=1, ensure_ascii=False))
-        print("LOCKED:", json.dumps(dict(password_set=os.path.exists(KEY), voice=s.get("voice"),
+        s = load_settings(a.settings); print("STEPS:", json.dumps(read(s["page"]), indent=1, ensure_ascii=False))
+        print("FILES:", json.dumps(dict(password_set=os.path.exists(KEY), voice=s.get("voice"),
                                          picture=newest_frame(s["frames"]) if s.get("frames") else None), indent=1)); return
+    if not os.path.exists(KEY): sys.exit("Nothing sent: no password on this PC yet. The owner runs publish.py --set-password first.")
     locked = Locked(a.name)
     with tempfile.TemporaryDirectory(prefix="progress-") as folder:
         git(folder, "init", "-q"); last, sent = None, 0
         while True:
             try:
-                s = load_settings(a.settings); d = read(s["page"]); d["locked"] = locked.update(s)
-                key = {k: v for k, v in d.items() if k != "left"}
+                s = load_settings(a.settings); d = read(s["page"]); lock = locked.update(s, d)
+                key = [{k: v for k, v in d.items() if k != "left"}, lock.get("shot"), lock.get("voice")]
                 if key != last or time.time() - sent > HEARTBEAT:
-                    send(folder, a.name, dict(d, updated=int(time.time())), locked.out, a.repo); last, sent = key, time.time()
+                    send(folder, a.name, dict(updated=int(time.time()), locked=lock), locked.out, a.repo); last, sent = key, time.time()
                     print(time.strftime("%H:%M:%S"), "sent", *locked.out, flush=True)
             except Exception as e:      # page closed, PC offline: the site says how old its news is, so just try again
                 print(time.strftime("%H:%M:%S"), "not sent:", e, flush=True)
