@@ -1,6 +1,6 @@
 """Sends one chat's progress to zeraphim.tech.   Python 3.8+; needs git signed in to GitHub.
 
-    python publish.py --set-password             once per PC, typed by the owner in their own terminal window
+    python publish.py --login                    once per PC, typed by the owner in their own terminal window
     python publish.py town2 settings.json        keep sending
     python publish.py town2 settings.json --show    print what would be sent; send nothing
     python publish.py town2 settings.json --once    send one time
@@ -11,8 +11,8 @@ settings.json, read again on every round, so a new episode only needs new lines 
      "voice": "C:/.../voiceover_final.wav"}      optional: the narrator alone, NEVER a mix with songs
 
 Everything is locked: the title, the "now" line, the steps, the frame counts, the newest frame (made small) and the voice
-are encrypted here with AES-256-GCM, with a key made from the password (PBKDF2), and only leave this PC like that. Only
-the time of the last update is public. Without a password nothing is sent. The password itself is never stored or sent;
+are encrypted here with AES-256-GCM, with a key made from the site's login (PBKDF2), and only leave this PC like that. Only
+the time of the last update is public. Until somebody has logged in on this PC nothing is sent. The password itself is never stored or sent;
 key.json next to this script holds the key and must stay on this PC.
 File names are never sent. Everything goes to the branch status-<name>, replaced each time; no other branch is touched
 and project files are only read. Needs: pip install cryptography pillow imageio-ffmpeg"""
@@ -23,22 +23,19 @@ KEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "key.json")
 CHECK, HEARTBEAT, PICTURE = 60, 300, 180     # seconds between looks, longest silence, time between pictures
 ROUNDS = 600_000
 SALT = "/MvvArd3hK5qh5zzHaEMOw=="        # the same on both PCs, so one login on the site opens both chats
+TEST = "FwbvaoxgwQkq2Kej4ZFOnvqGXa9+Kv6KrNKKw0ZR"        # opens only with the right login
 QUIET = {"creationflags": 0x00004000} if os.name == "nt" else {}      # below normal priority, the render goes first
 
 
-def set_password():
-    print("Everything is uploaded encrypted, but anyone can download the encrypted files and try passwords on\n"
-          "them, so it has to be a strong one. Use the SAME password on both PCs.\n")
-    p = getpass.getpass("Password (nothing shows while you type; just press Enter to get a strong one made): ")
-    if not p:
-        a = "abcdefghjkmnpqrstuvwxyz23456789"
-        p = "-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(4))
-        print("\nYour password, save it now, it won't be shown again:\n\n    " + p + "\n")
-    elif len(p) < 14:
-        sys.exit("Too short: use at least 14 characters, or press Enter to get one made.")
-    elif getpass.getpass("Once more: ") != p:
-        sys.exit("The two didn't match. Nothing was changed.")
-    key = hashlib.pbkdf2_hmac("sha256", p.encode("utf8"), base64.b64decode(SALT), ROUNDS)
+def login():
+    from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+    print("Log in with the username and password of zeraphim.tech.\n")
+    user = input("Username: ").strip().lower()
+    word = getpass.getpass("Password (nothing shows while you type): ")
+    key = hashlib.pbkdf2_hmac("sha256", f"{user}\n{word}".encode("utf8"), base64.b64decode(SALT), ROUNDS)
+    t = base64.b64decode(TEST)
+    try: AESGCM(key).decrypt(t[:12], t[12:], b"site/check")
+    except Exception: sys.exit("That username or password isn't right. Nothing was changed.")
     with open(KEY, "w") as f:
         json.dump(dict(key=base64.b64encode(key).decode()), f)
     print("Done. This PC can now send its progress.")
@@ -149,17 +146,17 @@ def send(folder, name, state, files, repo):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("name", nargs="?", choices=["town", "town2"]); p.add_argument("settings", nargs="?")
-    p.add_argument("--set-password", action="store_true")
+    p.add_argument("--login", action="store_true")
     p.add_argument("--show", action="store_true"); p.add_argument("--once", action="store_true")
     p.add_argument("--repo", default=REPO, help=argparse.SUPPRESS)
     a = p.parse_args()
-    if a.set_password: return set_password()
+    if a.login: return login()
     if not a.settings: p.error("give the chat's name and the settings file")
     if a.show:
         s = load_settings(a.settings); print("STEPS:", json.dumps(read(s["page"]), indent=1, ensure_ascii=False))
-        print("FILES:", json.dumps(dict(password_set=os.path.exists(KEY), voice=s.get("voice"),
+        print("FILES:", json.dumps(dict(logged_in=os.path.exists(KEY), voice=s.get("voice"),
                                          picture=newest_frame(s["frames"]) if s.get("frames") else None), indent=1)); return
-    if not os.path.exists(KEY): sys.exit("Nothing sent: no password on this PC yet. The owner runs publish.py --set-password first.")
+    if not os.path.exists(KEY): sys.exit("Nothing sent: not logged in on this PC yet. The owner runs publish.py --login first.")
     locked = Locked(a.name)
     with tempfile.TemporaryDirectory(prefix="progress-") as folder:
         git(folder, "init", "-q"); last, sent = None, 0

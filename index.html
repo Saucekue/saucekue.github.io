@@ -29,10 +29,11 @@ section{min-width:0;display:grid;grid-template-columns:190px minmax(0,1fr);grid-
 audio{display:block;width:100%;margin-top:14px}
 form{max-width:1120px;margin:auto;padding:36px 24px 0}
 [hidden]{display:none!important}
-label{display:block;margin-bottom:8px;font:600 24px/1.2 Fredoka,"Segoe UI",system-ui,sans-serif}
-.row{display:flex;flex-wrap:wrap;gap:10px}
+label{display:block;margin:14px 0 6px;color:var(--soft)}
+#lock input,#lock button{display:block;width:min(100%,320px)}
+#lock button{margin-top:20px}
 input,button{font:inherit;border-radius:10px;padding:9px 14px;border:2px solid var(--line)}
-input{flex:0 1 300px;min-width:0;background:var(--screen);color:var(--text)}
+input{background:var(--screen);color:var(--text)}
 button{background:var(--glow);border-color:var(--glow);color:var(--ink);font-weight:600;cursor:pointer}
 button:disabled{opacity:.6;cursor:wait}
 footer{display:flex;flex-wrap:wrap;gap:4px 18px}
@@ -69,9 +70,12 @@ section{grid-template-columns:116px minmax(0,1fr);gap:0 18px}
 <body>
 <header><h1>What Town and Town2 are making</h1><svg id="town" viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg></header>
 <form id="lock" hidden>
-<label for="pw">Log in</label>
-<input type="text" name="username" value="zeraphim.tech" autocomplete="username" hidden>
-<div class="row"><input id="pw" type="password" autocomplete="current-password" placeholder="Password" required><button>Log in</button></div>
+<h2>Sign in</h2>
+<label for="user">Username</label>
+<input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="pw">Password</label>
+<input id="pw" name="password" type="password" autocomplete="current-password" required>
+<button>Sign in</button>
 <p id="say" role="status"></p>
 </form>
 <main id="chats" hidden></main>
@@ -82,6 +86,7 @@ const CHATS = [["town", "Town"], ["town2", "Town2"]];
 const EVERY = 90e3;            // GitHub allows 60 anonymous lookups an hour; this uses 40
 const STALE = 15 * 60;         // seconds without news before we say so
 const WORDS = {done: "Done", now: "Working on it", next: "Not started"};
+const LOGIN = {salt: "/MvvArd3hK5qh5zzHaEMOw==", rounds: 600000, test: "FwbvaoxgwQkq2Kej4ZFOnvqGXa9+Kv6KrNKKw0ZR"};      // opens only with the right login
 const seen = {};
 
 const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
@@ -114,7 +119,7 @@ for (const [id] of CHATS) {
   parts[id] = {box, screen, text, voice, list}; media[id] = {};
 }
 
-// Everything arrives encrypted (AES-GCM). After one login this browser keeps the key made from the password, in a form
+// Everything arrives encrypted (AES-GCM). After one login this browser keeps the key made from it, in a form
 // that can be used but not read out; the password itself is never kept.
 const $ = q => document.querySelector(q), bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
 let key = null; const commit = {}, latest = {};
@@ -124,21 +129,25 @@ function store(mode, run) {
     o.onsuccess = () => { const q = run(o.result.transaction("keys", mode).objectStore("keys")); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); };
   }).catch(() => null);      // private windows may not allow it: then the login lasts until the tab closes
 }
-async function keyFrom(password, {salt, rounds}) {
-  const raw = await crypto.subtle.importKey("raw", new TextEncoder().encode(password), "PBKDF2", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt: bytes(salt), iterations: Math.min(rounds, 5e6)}, raw, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+const cipher = (label, data) => [{name: "AES-GCM", iv: data.slice(0, 12), additionalData: new TextEncoder().encode(label)}, data.slice(12)];
+async function keyFrom(user, password) {
+  const raw = await crypto.subtle.importKey("raw", new TextEncoder().encode(user.trim().toLowerCase() + "\n" + password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt: bytes(LOGIN.salt), iterations: LOGIN.rounds}, raw, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+}
+async function fits(k) {
+  const [how, data] = cipher("site/check", bytes(LOGIN.test));
+  try { await crypto.subtle.decrypt(how, k, data); return true; } catch { return false; }
 }
 // null: couldn't be fetched. Throws OperationError when the key doesn't fit.
 async function unlock(id, kind, k) {
   const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${commit[id] || "status-" + id}/${kind}.bin`);
   if (!r.ok) return null;
-  const data = new Uint8Array(await r.arrayBuffer());
-  return crypto.subtle.decrypt({name: "AES-GCM", iv: data.slice(0, 12), additionalData: new TextEncoder().encode(`${id}/${kind}`)}, k, data.slice(12));
+  const [how, data] = cipher(`${id}/${kind}`, new Uint8Array(await r.arrayBuffer()));
+  return crypto.subtle.decrypt(how, k, data);
 }
 async function open(id) {
   const d = latest[id], lock = d?.locked, m = media[id];
   if (!lock?.state) { seen[id] = d; return; }           // a PC that still runs the old script
-  if (!key) return;
   const plain = await unlock(id, "state", key); if (!plain) return;
   seen[id] = {...JSON.parse(new TextDecoder().decode(plain)), updated: d.updated};
   for (const kind of ["shot", "voice"]) {
@@ -152,33 +161,20 @@ async function open(id) {
     m[kind] = {mark: lock[kind], url, node};
   }
 }
-const anyLock = () => CHATS.map(([id]) => latest[id]?.locked).find(l => l?.state);
 function gate() {
-  const out = !!anyLock() && !key;
-  $("#lock").hidden = !out; $("#chats").hidden = out || !Object.keys(latest).length; $("#foot").hidden = out; $("#bye").hidden = !key;
-  if (out && !window.isSecureContext && !$("#say a")) {
-    const a = el("a", "", "Open the secure page"); a.href = "https://" + location.host;
-    $("#say").replaceChildren(a, " to log in. Logging in is switched off on this one."); $("#pw").disabled = $("#lock button").disabled = true;
-  }
+  $("#lock").hidden = !!key; $("#chats").hidden = !key || !Object.keys(latest).length; $("#foot").hidden = $("#bye").hidden = !key;
 }
-const other = {};             // chats whose PC uses a different password
+const other = {};             // chats whose PC was logged in with something else
 async function openAll() {
-  let failed = false, fits = 0, wrong = 0;
-  await Promise.all(CHATS.map(async ([id]) => {
-    try { await open(id); other[id] = false; if (key && latest[id]?.locked?.state) fits++; }
-    catch (e) { if (e.name === "OperationError") { wrong++; other[id] = true; } else failed = true; }
-  }));
-  if (key && wrong && !fits && !failed) { key = null; await store("readwrite", s => s.clear()); $("#say").textContent = "The password has changed. Please log in again."; }
-  paint(); return failed;
+  let failed = false;
+  await Promise.all(CHATS.map(([id]) => open(id).then(() => other[id] = false, e => e.name === "OperationError" ? other[id] = true : failed = true)));
+  return failed;
 }
 $("#lock").addEventListener("submit", async e => {
-  e.preventDefault(); const b = $("#lock button"); b.disabled = true; $("#say").textContent = "Logging in…";
-  try {
-    const k = await keyFrom($("#pw").value, anyLock()), tries = CHATS.map(c => c[0]).filter(id => latest[id]?.locked?.state);
-    const got = await Promise.all(tries.map(id => unlock(id, "state", k).then(d => d ? "yes" : "net", e => e.name === "OperationError" ? "no" : "net")));
-    if (got.includes("yes")) { key = k; $("#pw").value = $("#say").textContent = ""; await store("readwrite", s => s.put(k, "key")); await openAll(); }
-    else $("#say").textContent = got.includes("net") ? "Couldn't reach GitHub. Try again in a minute." : "That password isn't right. Check it and try again.";
-  } catch { $("#say").textContent = "Something went wrong. Reload the page and try again."; }
+  e.preventDefault(); const b = $("#lock button"); b.disabled = true; $("#say").textContent = "Signing in…";
+  const k = await keyFrom($("#user").value, $("#pw").value);
+  if (await fits(k)) { key = k; $("#pw").value = $("#say").textContent = ""; await store("readwrite", s => s.put(k, "key")); paint(); go(); }
+  else $("#say").textContent = "That username or password isn't right.";
   b.disabled = false;
 });
 $("#bye").addEventListener("click", async () => { await store("readwrite", s => s.clear()); location.reload(); });
@@ -187,7 +183,7 @@ function draw(id, name, d) {
   const {box, screen, text, voice, list} = parts[id], who = el("div", "who");
   box.className = "";
   who.append(el("b", "", name));
-  if (!d) { text.replaceChildren(who, el("p", "now", other[id] ? "This PC uses a different password." : "No progress sent yet.")); return; }
+  if (!d) { text.replaceChildren(who, el("p", "now", other[id] ? "This PC is logged in with a different password." : "No progress sent yet.")); return; }
   const steps = d.steps || [], done = steps.filter(s => s[1] === "done").length;
   // Between videos nothing is sent, so old news about a finished video is normal.
   const age = Date.now() / 1000 - d.updated, over = steps.length > 0 && done === steps.length, stale = !over && age > STALE;
@@ -228,13 +224,21 @@ function town() {
 const paint = () => { CHATS.forEach(([id, name]) => draw(id, name, seen[id])); town(); gate(); };
 
 async function go() {
-  if (document.hidden) return;
+  if (document.hidden || !key) return;
   const ids = await commits(); let failed = false;
   await Promise.all(CHATS.map(async ([id]) => { try { const d = await load(id, ids[id]); if (d && (!latest[id] || d.updated >= latest[id].updated)) { latest[id] = d; commit[id] = ids[id]; } } catch { failed = true; } }));
-  failed = await openAll() || failed;
+  failed = await openAll() || failed; paint();
   document.querySelector("#foot").textContent = failed ? "Couldn't reach GitHub for the latest progress. Trying again shortly." : "This page refreshes by itself.";
 }
-store("readonly", s => s.get("key")).then(k => { key = k || null; go(); setInterval(go, EVERY); setInterval(paint, 30e3); });
+async function start() {
+  if (window.isSecureContext) { const k = await store("readonly", s => s.get("key")); if (k && await fits(k)) key = k; }
+  else {
+    const a = el("a", "", "Open the secure page"); a.href = "https://" + location.host;
+    $("#say").replaceChildren(a, " to sign in. Signing in is switched off on this one."); for (const x of $("#lock").elements) x.disabled = true;
+  }
+  paint(); go(); setInterval(go, EVERY); setInterval(paint, 30e3);
+}
+start();
 document.addEventListener("visibilitychange", go);
 </script>
 </body>
