@@ -75,16 +75,17 @@ function draw(id, name, d) {
   const box = el("section"), who = el("div", "who");
   who.append(el("b", "", name)); box.append(who);
   if (!d) { box.append(el("p", "now", "No progress sent yet.")); return box; }
-  const age = Date.now() / 1000 - d.updated, stale = age > STALE;
-  if (stale) box.classList.add("stale");
-  who.append(el("span", "", stale ? `No news for ${span(age)}` : age < 90 ? "Updated just now" : `Updated ${span(age)} ago`));
-  box.append(el("h2", "", d.title || "Untitled"), el("p", "now", d.now || ""));
   const steps = d.steps || [], done = steps.filter(s => s[1] === "done").length;
+  // Between videos nothing is sent, so old news about a finished video is normal.
+  const age = Date.now() / 1000 - d.updated, over = steps.length > 0 && done === steps.length, stale = !over && age > STALE;
+  if (stale) box.classList.add("stale");
+  who.append(el("span", "", over ? "No video in progress" : stale ? `No news for ${span(age)}` : age < 90 ? "Updated just now" : `Updated ${span(age)} ago`));
+  box.append(el("h2", "", d.title || "Untitled"), el("p", "now", d.now || ""));
   const frames = d.total > 0 && d.frames > 0, a = frames ? d.frames : done, b = frames ? d.total : steps.length;
   const n = el("div", "n", num(a) + " "); n.append(el("small", "", frames ? `of ${num(b)} frames rendered` : `of ${b} steps done`));
   const bar = el("progress"); bar.max = b || 1; bar.value = a; bar.setAttribute("aria-label", `${name} progress`);
   const left = d.left ? d.left - age : 0;
-  box.append(n, bar, el("p", "left", frames && a >= b ? "All frames are rendered." : !stale && left > 0 ? `About ${span(left)} left on the render` : ""));
+  box.append(n, bar, el("p", "left", over ? `Last video, updated ${span(age)} ago` : frames && a >= b ? "All frames are rendered." : !stale && left > 0 ? `About ${span(left)} left on the render` : ""));
   const list = el("ol");
   for (const [text, state] of steps) { const li = el("li", state in WORDS ? state : "next"); li.append(el("span", "", text), el("span", "", WORDS[state] || WORDS.next)); list.append(li); }
   box.append(list); return box;
