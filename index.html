@@ -1,0 +1,105 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Town progress</title>
+<meta name="description" content="What Town and Town2 are working on right now.">
+<style>
+:root{color-scheme:dark;--bg:#14161f;--line:#2d2739;--text:#efeaf7;--soft:#c3b8d8;--dim:#a99dc0;--now:#ffc861;--done:#7fd6a4}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 "Segoe UI",system-ui,sans-serif;padding:32px 20px 48px}
+header,main,footer{max-width:1080px;margin:auto}
+header{margin-bottom:32px}
+h1{font-size:28px;line-height:1.2;margin:0}
+main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:48px}
+section{min-width:0}
+.who{display:flex;justify-content:space-between;gap:16px;align-items:baseline;color:var(--dim);font-size:15px}
+.who b{color:var(--text);font-size:17px}
+h2{font-size:24px;line-height:1.25;margin:4px 0 6px;overflow-wrap:anywhere}
+p.now{color:var(--soft);margin:0 0 20px;overflow-wrap:anywhere}
+.n{font-size:38px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
+.n small{font-size:16px;font-weight:400;color:var(--dim)}
+progress{appearance:none;display:block;width:100%;height:12px;border:0;border-radius:6px;overflow:hidden;background:var(--line);margin:12px 0 6px}
+progress::-webkit-progress-bar{background:var(--line)}
+progress::-webkit-progress-value{background:var(--now)}
+progress::-moz-progress-bar{background:var(--now)}
+.left{color:var(--soft);margin:0 0 20px;min-height:1.5em}
+ol{list-style:none;margin:0;padding:0}
+li{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid var(--line)}
+li span:first-child{min-width:0;overflow-wrap:anywhere}
+li span:last-child{color:var(--dim);white-space:nowrap}
+li.done span:last-child{color:var(--done)}
+li.now{font-weight:600}
+li.now span:last-child{color:var(--now)}
+li.next span:first-child{color:var(--dim)}
+.stale .who span{color:var(--now)}
+footer{margin-top:40px;color:var(--dim);font-size:14px}
+</style>
+</head>
+<body>
+<header><h1>What Town and Town2 are working on</h1></header>
+<main id="chats"></main>
+<footer id="foot" role="status">Loading…</footer>
+<script>
+const REPO = "Saucekue/saucekue.github.io";
+const CHATS = [["town", "Town"], ["town2", "Town2"]];
+const EVERY = 90e3;            // GitHub allows 60 anonymous lookups an hour; this uses 40
+const STALE = 15 * 60;         // seconds without news before we say so
+const WORDS = {done: "Done", now: "Working on it", next: "Not started"};
+const seen = {};
+
+const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
+const num = n => n.toLocaleString("en");
+function span(s) {
+  const m = Math.max(1, Math.round(s / 60)), h = Math.floor(m / 60), d = Math.floor(h / 24);
+  return d ? `${d} d ${h % 24} h` : h ? `${h} h ${m % 60} min` : `${m} min`;
+}
+
+// Branch names are cached for five minutes by GitHub, commit ids never go out of date, so ask for the ids first.
+async function commits() {
+  try {
+    const r = await fetch(`https://api.github.com/repos/${REPO}/git/matching-refs/heads/status-`);
+    if (!r.ok) return {};
+    return Object.fromEntries((await r.json()).map(x => [x.ref.replace("refs/heads/status-", ""), x.object.sha]));
+  } catch { return {}; }
+}
+async function load(id, sha) {
+  const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${sha || "status-" + id}/state.json`);
+  if (r.status === 404) return null;
+  if (!r.ok) throw new Error(r.status);
+  return r.json();
+}
+
+function draw(id, name, d) {
+  const box = el("section"), who = el("div", "who");
+  who.append(el("b", "", name)); box.append(who);
+  if (!d) { box.append(el("p", "now", "No progress sent yet.")); return box; }
+  const age = Date.now() / 1000 - d.updated, stale = age > STALE;
+  if (stale) box.classList.add("stale");
+  who.append(el("span", "", stale ? `No news for ${span(age)}` : age < 90 ? "Updated just now" : `Updated ${span(age)} ago`));
+  box.append(el("h2", "", d.title || "Untitled"), el("p", "now", d.now || ""));
+  const steps = d.steps || [], done = steps.filter(s => s[1] === "done").length;
+  const frames = d.total > 0 && d.frames > 0, a = frames ? d.frames : done, b = frames ? d.total : steps.length;
+  const n = el("div", "n", num(a) + " "); n.append(el("small", "", frames ? `of ${num(b)} frames rendered` : `of ${b} steps done`));
+  const bar = el("progress"); bar.max = b || 1; bar.value = a; bar.setAttribute("aria-label", `${name} progress`);
+  const left = d.left ? d.left - age : 0;
+  box.append(n, bar, el("p", "left", frames && a >= b ? "All frames are rendered." : !stale && left > 0 ? `About ${span(left)} left on the render` : ""));
+  const list = el("ol");
+  for (const [text, state] of steps) { const li = el("li", state in WORDS ? state : "next"); li.append(el("span", "", text), el("span", "", WORDS[state] || WORDS.next)); list.append(li); }
+  box.append(list); return box;
+}
+const paint = () => document.querySelector("#chats").replaceChildren(...CHATS.map(([id, name]) => draw(id, name, seen[id])));
+
+async function go() {
+  if (document.hidden) return;
+  const ids = await commits(); let failed = false;
+  await Promise.all(CHATS.map(async ([id]) => { try { const d = await load(id, ids[id]); if (d && (!seen[id] || d.updated >= seen[id].updated)) seen[id] = d; } catch { failed = true; } }));
+  paint();
+  document.querySelector("#foot").textContent = failed ? "Couldn't reach GitHub for the latest progress. Trying again shortly." : "This page refreshes by itself.";
+}
+go(); setInterval(go, EVERY); setInterval(paint, 30e3);
+document.addEventListener("visibilitychange", go);
+</script>
+</body>
+</html>
