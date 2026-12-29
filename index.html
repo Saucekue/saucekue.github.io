@@ -6,39 +6,50 @@
 <title>Town progress</title>
 <meta name="description" content="What Town and Town2 are working on right now.">
 <style>
-:root{color-scheme:dark;--bg:#14161f;--line:#2d2739;--text:#efeaf7;--soft:#c3b8d8;--dim:#a99dc0;--now:#ffc861;--done:#7fd6a4}
+@font-face{font-family:Fredoka;src:url(fonts/fredoka.woff2) format("woff2");font-weight:300 700;font-display:swap}
+:root{color-scheme:dark;--ground:#1b2140;--screen:#111630;--line:#353d68;--text:#f7f3ff;--soft:#c9c8e6;--dim:#a5a7cf;--glow:#ffc76b;--ink:#3a1c2e;--done:#8fe0b0}
 *{box-sizing:border-box}
-body{margin:0;background:var(--bg);color:var(--text);font:16px/1.5 "Segoe UI",system-ui,sans-serif;padding:32px 20px 48px}
-header,main,footer{max-width:1080px;margin:auto}
-header{margin-bottom:32px}
-h1{font-size:28px;line-height:1.2;margin:0}
-main{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,380px),1fr));gap:48px}
-section{min-width:0}
-.who{display:flex;justify-content:space-between;gap:16px;align-items:baseline;color:var(--dim);font-size:15px}
-.who b{color:var(--text);font-size:17px}
-h2{font-size:24px;line-height:1.25;margin:4px 0 6px;overflow-wrap:anywhere}
-p.now{color:var(--soft);margin:0 0 20px;overflow-wrap:anywhere}
-.n{font-size:38px;font-weight:700;line-height:1.1;font-variant-numeric:tabular-nums}
-.n small{font-size:16px;font-weight:400;color:var(--dim)}
-progress{appearance:none;display:block;width:100%;height:12px;border:0;border-radius:6px;overflow:hidden;background:var(--line);margin:12px 0 6px}
-progress::-webkit-progress-bar{background:var(--line)}
-progress::-webkit-progress-value{background:var(--now)}
-progress::-moz-progress-bar{background:var(--now)}
-.left{color:var(--soft);margin:0 0 20px;min-height:1.5em}
-ol{list-style:none;margin:0;padding:0}
-li{display:flex;justify-content:space-between;gap:16px;padding:9px 0;border-top:1px solid var(--line)}
-li span:first-child{min-width:0;overflow-wrap:anywhere}
-li span:last-child{color:var(--dim);white-space:nowrap}
-li.done span:last-child{color:var(--done)}
-li.now{font-weight:600}
-li.now span:last-child{color:var(--now)}
-li.next span:first-child{color:var(--dim)}
-.stale .who span{color:var(--now)}
-footer{margin-top:40px;color:var(--dim);font-size:14px}
+body{margin:0;background:var(--ground);color:var(--text);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
+h1,h2,.pct,.who b{font-family:Fredoka,"Segoe UI",system-ui,sans-serif}
+header{position:relative;height:270px;overflow:hidden;background:linear-gradient(#28306a 0%,#5b4a8c 38%,#c4647f 70%,#ffb072 100%)}
+h1{position:relative;max-width:1120px;margin:auto;padding:36px 24px 0;font-size:clamp(28px,4.6vw,42px);font-weight:600;line-height:1.1;text-wrap:balance}
+#town{position:absolute;left:0;bottom:-1px;width:100%;height:150px;fill:var(--ground)}
+#town .w{fill:#2c3462}
+#town .w.on{fill:var(--glow)}
+main{max-width:1120px;margin:auto;padding:36px 24px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:56px 64px}
+section{min-width:0;display:grid;grid-template-columns:190px minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 28px;align-items:start}
+.screen{grid-row:1/3;position:relative;aspect-ratio:9/16;border-radius:20px;overflow:hidden;background:var(--screen);box-shadow:0 0 0 5px #0c1026}
+.fill{position:absolute;inset:auto 0 0;overflow:hidden;background:linear-gradient(#ffd489,#ff9f7a);transition:height 1s}
+.pct{position:absolute;left:0;right:0;bottom:0;aspect-ratio:9/16;display:grid;place-items:center;font-size:52px;font-weight:600;font-variant-numeric:tabular-nums}
+.fill .pct{color:var(--ink)}
+.who{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px;align-items:baseline;color:var(--dim);font-size:15px}
+.who b{color:var(--glow);font-size:19px;font-weight:500}
+.stale .who span{color:var(--glow)}
+h2{font-size:28px;font-weight:600;line-height:1.15;margin:2px 0 8px;overflow-wrap:anywhere;text-wrap:balance}
+p{margin:0;overflow-wrap:anywhere}
+.now{color:var(--soft)}
+.count{margin-top:12px;font-variant-numeric:tabular-nums}
+.left{color:var(--soft)}
+ol{grid-column:2;list-style:none;margin:18px 0 0;padding:0}
+li{position:relative;padding:5px 0 5px 32px;overflow-wrap:anywhere}
+li::before{content:"";position:absolute;left:3px;top:9px;width:16px;height:16px;border-radius:50%;border:2px solid var(--line)}
+li.next{color:var(--dim)}
+li.done::before{border-color:var(--done);background:var(--done)}
+li.done::after{content:"";position:absolute;left:9px;top:12px;width:5px;height:9px;border:solid var(--ground);border-width:0 2px 2px 0;transform:rotate(42deg)}
+li.now{font-weight:600;color:var(--glow)}
+li.now::before{border-color:var(--glow);background:var(--glow);animation:glow 2s ease-in-out infinite}
+@keyframes glow{50%{box-shadow:0 0 0 6px #ffc76b33}}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+footer{max-width:1120px;margin:auto;padding:44px 24px 40px;color:var(--dim);font-size:14px}
+@media (max-width:520px){
+header{height:230px}#town{height:120px}
+section{grid-template-columns:116px minmax(0,1fr);gap:0 18px}
+.screen{grid-row:1}.pct{font-size:32px}h2{font-size:23px}ol{grid-column:1/-1}}
+@media (prefers-reduced-motion:reduce){li.now::before{animation:none}.fill{transition:none}}
 </style>
 </head>
 <body>
-<header><h1>What Town and Town2 are working on</h1></header>
+<header><h1>What Town and Town2 are making</h1><svg id="town" viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg></header>
 <main id="chats"></main>
 <footer id="foot" role="status">Loading…</footer>
 <script>
@@ -73,24 +84,45 @@ async function load(id, sha) {
 
 function draw(id, name, d) {
   const box = el("section"), who = el("div", "who");
-  who.append(el("b", "", name)); box.append(who);
-  if (!d) { box.append(el("p", "now", "No progress sent yet.")); return box; }
+  who.append(el("b", "", name));
+  if (!d) { const info = el("div"); info.append(who, el("p", "now", "No progress sent yet.")); box.append(el("div", "screen"), info); return box; }
   const steps = d.steps || [], done = steps.filter(s => s[1] === "done").length;
   // Between videos nothing is sent, so old news about a finished video is normal.
   const age = Date.now() / 1000 - d.updated, over = steps.length > 0 && done === steps.length, stale = !over && age > STALE;
   if (stale) box.classList.add("stale");
   who.append(el("span", "", over ? "No video in progress" : stale ? `No news for ${span(age)}` : age < 90 ? "Updated just now" : `Updated ${span(age)} ago`));
-  box.append(el("h2", "", d.title || "Untitled"), el("p", "now", d.now || ""));
-  const frames = d.total > 0 && d.frames > 0, a = frames ? d.frames : done, b = frames ? d.total : steps.length;
-  const n = el("div", "n", num(a) + " "); n.append(el("small", "", frames ? `of ${num(b)} frames rendered` : `of ${b} steps done`));
-  const bar = el("progress"); bar.max = b || 1; bar.value = a; bar.setAttribute("aria-label", `${name} progress`);
-  const left = d.left ? d.left - age : 0;
-  box.append(n, bar, el("p", "left", over ? `Last video, updated ${span(age)} ago` : frames && a >= b ? "All frames are rendered." : !stale && left > 0 ? `About ${span(left)} left on the render` : ""));
-  const list = el("ol");
-  for (const [text, state] of steps) { const li = el("li", state in WORDS ? state : "next"); li.append(el("span", "", text), el("span", "", WORDS[state] || WORDS.next)); list.append(li); }
-  box.append(list); return box;
+  const frames = d.total > 0 && d.frames > 0, a = frames ? d.frames : done, b = (frames ? d.total : steps.length) || 1;
+  const pct = Math.min(100, Math.floor(100 * a / b)), left = d.left ? d.left - age : 0;
+
+  const screen = el("div", "screen"), fill = el("div", "fill");
+  screen.setAttribute("role", "progressbar"); screen.setAttribute("aria-valuenow", pct); screen.setAttribute("aria-label", `${name} progress`);
+  fill.style.height = pct + "%"; fill.append(el("div", "pct", pct + "%"));     // dark number where it is filled, light where not
+  screen.append(el("div", "pct", pct + "%"), fill);
+
+  const info = el("div"), list = el("ol");
+  info.append(who, el("h2", "", (d.title || "Untitled").replace(/ progress$/i, "")), el("p", "now", d.now || ""),
+    el("p", "count", frames ? `${num(a)} of ${num(b)} frames rendered` : `${a} of ${b} steps done`));
+  const more = over ? `Last video, updated ${span(age)} ago` : !stale && a < b && left > 0 ? `About ${span(left)} left on the render` : "";
+  if (more) info.append(el("p", "left", more));
+  for (const [text, state] of steps) { const li = el("li", state in WORDS ? state : "next", text); li.append(el("span", "sr", ": " + (WORDS[state] || WORDS.next))); list.append(li); }
+  box.append(screen, info, list); return box;
 }
-const paint = () => document.querySelector("#chats").replaceChildren(...CHATS.map(([id, name]) => draw(id, name, seen[id])));
+
+// The town in the header: one window lights up for every finished step.
+function town() {
+  const all = CHATS.flatMap(([id]) => seen[id]?.steps || []), lit = all.filter(s => s[1] === "done").length;
+  const H = [[0,90,62,0],[84,70,92,1],[150,104,54,0],[250,66,80,1],[312,96,60,0],[404,74,100,1],[474,88,66,0],[561,68,128,2],[628,92,64,0],[716,72,94,1],[784,104,56,0],[884,68,84,1],[948,96,62,0],[1040,72,98,1],[1108,92,58,0]];
+  let shapes = "", spots = [];
+  for (const [x, w, h, roof] of H) {
+    const y = 150 - h;
+    shapes += `<path d="M${x} 150V${y}${roof === 1 ? `h${w}` : `l${w / 2} -${roof ? 22 : 24}l${w / 2} ${roof ? 22 : 24}`}V150z"/>`;
+    for (let r = y + 14; r < 128; r += 24) for (let c = x + 13; c < x + w - 18; c += 23) spots.push([c, r]);
+  }
+  // spread the lights over the whole town, starting near the middle so phones see them too
+  spots = spots.map((p, i) => [p, (i * 37) % 101 / 101 + Math.abs(p[0] - 600) / 500]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
+  document.querySelector("#town").innerHTML = shapes + spots.map(([x, y], i) => `<rect class="w${i < lit ? " on" : ""}" x="${x}" y="${y}" width="11" height="13" rx="2"/>`).join("");
+}
+const paint = () => { document.querySelector("#chats").replaceChildren(...CHATS.map(([id, name]) => draw(id, name, seen[id]))); town(); };
 
 async function go() {
   if (document.hidden) return;
