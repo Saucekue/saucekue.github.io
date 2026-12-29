@@ -1,18 +1,56 @@
-"""Sends one chat's progress to zeraphim.tech.   Python 3.8+, no packages; needs git signed in to GitHub.
+"""Sends one chat's progress to zeraphim.tech.   Python 3.8+; needs git signed in to GitHub.
 
-    python publish.py town2 http://localhost:8738          keep sending
-    python publish.py town2 http://localhost:8738 --show   print what would be sent, send nothing
-    python publish.py town2 page.txt                       take the address from the first line of a file
+    python publish.py --set-password             once per PC, typed by the owner in their own terminal window
+    python publish.py town2 settings.json        keep sending
+    python publish.py town2 settings.json --show    print what would be public, and which files would go locked; send nothing
+    python publish.py town2 settings.json --once    send one time
 
-The file is read again every time, so when a new episode has its own port, changing that line is enough.
+settings.json, read again on every round, so a new episode only needs new lines here:
+    {"page": "http://localhost:8738",            the local progress page; its /state is read
+     "frames": "D:/.../ep16_final_frames",       optional: folder with finished frames, the newest one is sent
+     "voice": "C:/.../voiceover_final.wav"}      optional: the narrator alone, NEVER a mix with songs
 
-Reads <page>/state, the same data the local progress page shows. Only the title, the "now" line, the steps and the
-frame counts leave this PC: no pictures, no file names. The result is one small file on the branch status-<name>,
-replaced each time. No other branch is ever touched, and nothing in the project folder is read or written."""
-import argparse, html, json, os, re, subprocess, sys, tempfile, time, urllib.request
+Public: the title, the "now" line, the steps and the frame counts.
+Locked: the newest frame (made small) and the voice. They are encrypted here with AES-256-GCM, with a key made from the
+password (PBKDF2), and only leave this PC like that. Without a password they are not sent at all. The password itself is
+never stored or sent; key.json next to this script holds the key and must stay on this PC.
+File names are never sent. Everything goes to the branch status-<name>, replaced each time; no other branch is touched
+and project files are only read. Locked files need: pip install cryptography pillow imageio-ffmpeg"""
+import argparse, base64, getpass, hashlib, html, io, json, os, re, secrets, subprocess, sys, tempfile, time, urllib.request
 
 REPO = "https://github.com/Saucekue/saucekue.github.io.git"
-CHECK, HEARTBEAT = 60, 300           # seconds between looks; longest silence while nothing changes
+KEY = os.path.join(os.path.dirname(os.path.abspath(__file__)), "key.json")
+CHECK, HEARTBEAT, PICTURE = 60, 300, 180     # seconds between looks, longest silence, time between pictures
+ROUNDS = 600_000
+QUIET = {"creationflags": 0x00004000} if os.name == "nt" else {}      # below normal priority, the render goes first
+
+
+def set_password():
+    print("Pictures and voice are uploaded encrypted, but anyone can download the encrypted files and try passwords on\n"
+          "them, so it has to be a strong one. Use the SAME password on both PCs.\n")
+    p = getpass.getpass("Password (nothing shows while you type; just press Enter to get a strong one made): ")
+    if not p:
+        a = "abcdefghjkmnpqrstuvwxyz23456789"
+        p = "-".join("".join(secrets.choice(a) for _ in range(4)) for _ in range(4))
+        print("\nYour password, save it now, it won't be shown again:\n\n    " + p + "\n")
+    elif len(p) < 14:
+        sys.exit("Too short: use at least 14 characters, or press Enter to get one made.")
+    elif getpass.getpass("Once more: ") != p:
+        sys.exit("The two didn't match. Nothing was changed.")
+    salt = secrets.token_bytes(16)
+    key = hashlib.pbkdf2_hmac("sha256", p.encode("utf8"), salt, ROUNDS)
+    with open(KEY, "w") as f:
+        json.dump(dict(salt=base64.b64encode(salt).decode(), key=base64.b64encode(key).decode()), f)
+    print("Done. This PC can now send locked pictures and voice.")
+
+
+def load_settings(path):
+    with open(path, encoding="utf-8-sig") as f:
+        s = json.load(f)
+    if not re.match(r"http://(localhost|127\.0\.0\.1)(:\d+)?/?$", s.get("page", "")):
+        raise ValueError(f"not a page on this PC: {s.get('page')!r}")
+    s["page"] = s["page"].rstrip("/")
+    return s
 
 
 def get(url):
@@ -24,17 +62,7 @@ def count(v):
     return max(0, int(v)) if isinstance(v, (int, float)) else 0
 
 
-def address(page):
-    if not page.startswith("http"):
-        with open(page, encoding="utf-8-sig") as f:
-            page = f.readline().strip()
-    if not re.match(r"http://(localhost|127\.0\.0\.1)(:\d+)?(/|$)", page):
-        raise ValueError(f"not a page on this PC: {page!r}")
-    return page.rstrip("/")
-
-
 def read(page):
-    page = address(page)
     d = json.loads(get(page + "/state"))
     title = d.get("title")
     if not title:
@@ -45,18 +73,74 @@ def read(page):
                 frames=count(d.get("frames")), total=count(d.get("total")), left=count(d.get("left")) or None)
 
 
+def newest_frame(folder):
+    """newest picture that has been finished for a few seconds"""
+    ready = time.time() - 8
+    f = [(e.stat().st_mtime, e.path) for e in os.scandir(folder) if e.name.lower().endswith((".png", ".jpg"))]
+    return max((x for x in f if x[0] < ready), default=(0, None))[1]
+
+
+def small_picture(path):
+    from PIL import Image
+    im = Image.open(path).convert("RGB"); im.thumbnail((540, 960))
+    b = io.BytesIO(); im.save(b, "JPEG", quality=80); return b.getvalue()        # a fresh JPEG carries no metadata
+
+
+def small_voice(path):
+    import imageio_ffmpeg
+    r = subprocess.run([imageio_ffmpeg.get_ffmpeg_exe(), "-v", "error", "-threads", "1", "-i", path, "-map", "0:a", "-map_metadata", "-1",
+                        "-ac", "1", "-b:a", "64k", "-f", "mp3", "-"], capture_output=True, timeout=300, **QUIET)
+    if r.returncode: raise RuntimeError(r.stderr.decode(errors="replace")[-200:])
+    return r.stdout
+
+
+class Locked:
+    """the encrypted files, made again only when their source has changed"""
+    def __init__(self, name): self.name, self.src, self.out, self.time = name, {}, {}, {}
+
+    def update(self, settings):
+        if not os.path.exists(KEY):
+            self.out.clear(); self.src.clear(); return None
+        with open(KEY) as f: k = json.load(f)
+        for kind, find, shrink in (("shot", newest_frame, small_picture), ("voice", lambda p: p, small_voice)):
+            path = settings.get("frames" if kind == "shot" else "voice")
+            if not path:
+                self.out.pop(kind, None); self.src.pop(kind, None); continue
+            try:
+                if kind == "shot" and self.src.get(kind, [None])[0] == path and time.time() - self.time.get(kind, 0) < PICTURE: continue
+                p = find(path)
+                if not p: self.out.pop(kind, None); self.src.pop(kind, None); continue
+                mark = [path, p, os.path.getmtime(p), k["salt"]]
+                if self.src.get(kind) == mark: continue
+                self.out[kind] = self.lock(k, kind, shrink(p)); self.src[kind] = mark; self.time[kind] = time.time()
+            except Exception as e:
+                self.out.pop(kind, None); self.src.pop(kind, None)
+                print(time.strftime("%H:%M:%S"), f"{kind} left out:", e, flush=True)
+        if not self.out: return None
+        return dict(salt=k["salt"], rounds=ROUNDS, **{n: hashlib.sha256(b).hexdigest()[:16] for n, b in self.out.items()})
+
+    def lock(self, k, kind, data):
+        from cryptography.hazmat.primitives.ciphers.aead import AESGCM
+        nonce = secrets.token_bytes(12)
+        return nonce + AESGCM(base64.b64decode(k["key"])).encrypt(nonce, data, f"{self.name}/{kind}".encode())
+
+
 def git(folder, *a):
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never")   # never pop up a sign-in window
-    r = subprocess.run(["git", "-C", folder, *a], capture_output=True, text=True, env=env, timeout=120)
+    r = subprocess.run(["git", "-C", folder, *a], capture_output=True, text=True, env=env, timeout=180)
     if r.returncode:
         raise RuntimeError((r.stderr or r.stdout).strip()[-300:])
     return r.stdout.strip()
 
 
-def send(folder, name, state, repo):
-    with open(os.path.join(folder, "state.json"), "w", encoding="utf8") as f:
-        json.dump(state, f, ensure_ascii=False)
-    git(folder, "add", "state.json")
+def send(folder, name, state, files, repo):
+    want = {"state.json": json.dumps(state, ensure_ascii=False).encode("utf8"), **{k + ".bin": v for k, v in files.items()}}
+    for n in ("state.json", "shot.bin", "voice.bin"):
+        p = os.path.join(folder, n)
+        if n in want:
+            with open(p, "wb") as f: f.write(want[n])
+        elif os.path.exists(p): os.remove(p)
+    git(folder, "add", "-A")
     tree = git(folder, "write-tree")
     # A fresh commit without a parent, so the branch never grows. The author is neutral: this is public.
     c = git(folder, "-c", "user.name=progress", "-c", "user.email=progress@users.noreply.github.com",
@@ -66,20 +150,27 @@ def send(folder, name, state, repo):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("name", choices=["town", "town2"]); p.add_argument("page", help="address of the progress page, or a file holding it")
+    p.add_argument("name", nargs="?", choices=["town", "town2"]); p.add_argument("settings", nargs="?")
+    p.add_argument("--set-password", action="store_true")
     p.add_argument("--show", action="store_true"); p.add_argument("--once", action="store_true")
     p.add_argument("--repo", default=REPO, help=argparse.SUPPRESS)
-    a = p.parse_args(); page = a.page
+    a = p.parse_args()
+    if a.set_password: return set_password()
+    if not a.settings: p.error("give the chat's name and the settings file")
     if a.show:
-        print(json.dumps(read(page), indent=1, ensure_ascii=False)); return
+        s = load_settings(a.settings); print("PUBLIC:", json.dumps(read(s["page"]), indent=1, ensure_ascii=False))
+        print("LOCKED:", json.dumps(dict(password_set=os.path.exists(KEY), voice=s.get("voice"),
+                                         picture=newest_frame(s["frames"]) if s.get("frames") else None), indent=1)); return
+    locked = Locked(a.name)
     with tempfile.TemporaryDirectory(prefix="progress-") as folder:
         git(folder, "init", "-q"); last, sent = None, 0
         while True:
             try:
-                s = read(page); key = {k: v for k, v in s.items() if k != "left"}
+                s = load_settings(a.settings); d = read(s["page"]); d["locked"] = locked.update(s)
+                key = {k: v for k, v in d.items() if k != "left"}
                 if key != last or time.time() - sent > HEARTBEAT:
-                    send(folder, a.name, dict(s, updated=int(time.time())), a.repo); last, sent = key, time.time()
-                    print(time.strftime("%H:%M:%S"), "sent", flush=True)
+                    send(folder, a.name, dict(d, updated=int(time.time())), locked.out, a.repo); last, sent = key, time.time()
+                    print(time.strftime("%H:%M:%S"), "sent", *locked.out, flush=True)
             except Exception as e:      # page closed, PC offline: the site says how old its news is, so just try again
                 print(time.strftime("%H:%M:%S"), "not sent:", e, flush=True)
                 if a.once: sys.exit(1)
