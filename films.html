@@ -23,7 +23,8 @@ h3{font:600 23px/1.2 Fredoka,"Segoe UI",system-ui,sans-serif;margin:0 0 4px;over
 .do .main{background:var(--glow);border-color:var(--glow);color:var(--ink)}
 .do .del{color:#ffb3a8}
 .none{color:var(--soft)}
-#all{padding:0;border:0;border-radius:4px;background:none;color:var(--glow);font-weight:400;text-decoration:underline}
+#note{display:flex;flex-wrap:wrap;gap:14px 24px;align-items:center;justify-content:space-between;margin:0 0 36px;padding:18px 24px;border-radius:20px;background:#242b52}
+#note p{flex:1 1 300px}
 dialog{width:min(440px,calc(100vw - 32px));padding:26px 28px 28px;border:0;border-radius:20px;background:#242b52;color:var(--text)}
 dialog::backdrop{background:#0c1026cc}
 dialog ol{margin:14px 0 0;padding:0 0 0 20px;list-style:decimal}
@@ -50,12 +51,13 @@ dialog .do button{padding:9px 16px}
 </form>
 
 <main id="films" hidden>
+<div id="note" hidden><p id="why"></p><button id="all" type="button">Make it work for everyone</button></div>
 <h2>Ready to upload</h2>
 <div class="films" id="ready"></div>
 <h2>Uploaded</h2>
 <div class="films" id="posted"></div>
 </main>
-<footer><span id="foot" role="status" hidden>Loading…</span><button id="all" type="button" hidden>Make it work for everyone</button><button id="bye" type="button" hidden>Log out</button></footer>
+<footer><span id="foot" role="status" hidden>Loading…</span><button id="bye" type="button" hidden>Log out</button></footer>
 <dialog id="join" aria-labelledby="joint">
 <h2 id="joint">Make it work for everyone</h2>
 <p>Do this once. After that, moving or deleting a film shows on every device.</p>
@@ -179,9 +181,9 @@ function fill(where, films, empty) {
 function paint() {
   const loaded = Object.keys(lists).length > 0, done = marks();
   $("#lock").hidden = !!key; $("#films").hidden = !key || !loaded; $("#foot").hidden = $("#bye").hidden = !key;
-  $("#foot").textContent = trouble || {looking: "", none: "Moving and deleting only counts on this device.", on: "Moving and deleting shows on every device.",
-    late: "Your last change isn't shared yet. Trying again shortly.", dead: "The GitHub key stopped working, so changes only count on this device."}[state];
-  $("#all").hidden = !key || !(state === "none" || state === "dead");
+  $("#foot").textContent = trouble || {on: "Moving and deleting shows on every device.", late: "Your last change isn't shared yet. Trying again shortly."}[state] || "";
+  $("#note").hidden = !(state === "none" || state === "dead");
+  $("#why").textContent = (state === "dead" ? "The GitHub key stopped working. " : "") + "Films you move or delete only change on this device until the site has a GitHub key.";
   const films = CHATS.flatMap(([chat, from]) => Object.entries(lists[chat] || {}).map(([n, f]) => ({...f, id: `${chat}-${n}`, from}))).flatMap(f => {
     const m = done[f.id]; if (!m || m.at < f.changed) return [f];
     return m.to === "deleted" ? [] : [{...f, uploaded: m.to === "uploaded" ? m.at : null}];
