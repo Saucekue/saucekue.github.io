@@ -1,0 +1,117 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Films</title>
+<meta name="description" content="Finished films.">
+<link rel="stylesheet" href="site.css">
+<style>
+main{display:block}
+main>h2{margin:0 0 20px}
+main>h2:not(:first-child){margin-top:60px}
+.films{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,460px),1fr));gap:44px 48px}
+article{min-width:0;display:grid;grid-template-columns:210px minmax(0,1fr);gap:0 24px;align-items:start}
+video{display:block;width:100%;aspect-ratio:9/16;border-radius:20px;background:var(--screen);box-shadow:0 0 0 5px #0c1026}
+h3{font:600 23px/1.2 Fredoka,"Segoe UI",system-ui,sans-serif;margin:0 0 6px;overflow-wrap:anywhere;text-wrap:balance}
+.from{color:var(--dim);font-size:15px}
+.about{margin-top:12px;color:var(--soft);white-space:pre-line}
+.do{display:flex;flex-wrap:wrap;gap:10px;margin-top:18px}
+.do button,.do a{font:600 15px/1.3 "Segoe UI",system-ui,sans-serif;padding:8px 14px;border:2px solid var(--line);border-radius:10px;background:none;color:var(--text);text-decoration:none;cursor:pointer}
+.do :is(button,a):hover{border-color:var(--soft)}
+.do .main{background:var(--glow);border-color:var(--glow);color:var(--ink)}
+.do .del{color:#ffb3a8}
+.none{color:var(--soft)}
+#oops{margin:0 0 24px;color:var(--glow)}
+@media (max-width:520px){article{grid-template-columns:minmax(0,1fr);gap:18px}video{width:min(100%,300px)}}
+</style>
+</head>
+<body>
+<header><h1>Finished films</h1><nav><a href="./">Progress</a><a href="films.html" aria-current="page">Films</a></nav><svg id="town" viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg></header>
+<form id="lock" hidden>
+<h2>Sign in</h2>
+<label for="user">Username</label>
+<input id="user" name="username" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="pw">Password</label>
+<input id="pw" name="password" type="password" autocomplete="current-password" required>
+<button>Sign in</button>
+<p id="say" role="status"></p>
+</form>
+
+<main id="films" hidden>
+<h2>Ready to upload</h2>
+<p id="oops" role="status" hidden></p>
+<div class="films" id="ready"></div>
+<h2>Uploaded</h2>
+<div class="films" id="posted"></div>
+</main>
+<footer><span id="foot" role="status" hidden>Loading…</span><button id="bye" type="button" hidden>Log out</button></footer>
+<script src="site.js"></script>
+<script>
+const API = "@@API@@";
+const FILMS = "@@FILMS@@";      // the key to the films, locked with the login
+const FROM = {town: "Town", town2: "Town2"};
+const cards = {};               // one per film that stays in place, so a refresh never stops a film that is playing
+let token = null, shown = null;
+
+const mb = n => n >= 1e9 ? (n / 1e9).toFixed(1) + " GB" : Math.round(n / 1e6) + " MB";
+const day = t => new Date(t).toLocaleDateString("en", {month: "short", day: "numeric"});
+
+async function ask(method, path, data) {
+  if (!token) { const [how, box] = cipher("site/films", bytes(FILMS)); token = new TextDecoder().decode(await crypto.subtle.decrypt(how, key, box)); }
+  const r = await fetch(API + path, {method, headers: {authorization: "Bearer " + token, ...(data && {"content-type": "application/json"})}, body: data && JSON.stringify(data)});
+  const d = await r.json().catch(() => ({})); if (!r.ok) throw new Error(d.error || "The film storage didn't answer properly."); return d;
+}
+const why = e => e instanceof TypeError ? "Couldn't reach the film storage. Check your connection." : e.message;
+function oops(message) { $("#oops").textContent = message || ""; $("#oops").hidden = !message; }
+
+function act(button, method, path, data) {
+  button.addEventListener("click", async () => {
+    if (method === "DELETE" && !confirm(`Delete "${button.dataset.title}" for good? It can't be brought back from here.`)) return;
+    button.disabled = true;
+    try { await ask(method, path, data); await go(); } catch (e) { oops(why(e)); }
+    button.disabled = false;
+  });
+  return button;
+}
+function card(f) {
+  const mark = f.version + (f.uploaded ? "u" : "r");
+  let c = cards[f.id];
+  if (c?.mark !== mark) {
+    c?.video.pause();
+    const box = el("article"), video = el("video"), info = el("div"), row = el("div", "do"), get = el("a", "", "Download"), path = "/films/" + f.id;
+    video.controls = video.playsInline = true; video.preload = "none"; video.setAttribute("aria-label", f.title);
+    const move = act(el("button", f.uploaded ? "" : "main", f.uploaded ? "Move back" : "Mark as uploaded"), "PATCH", path, {uploaded: !f.uploaded});
+    const del = act(el("button", "del", "Delete"), "DELETE", path); del.dataset.title = f.title;
+    for (const x of [move, del]) x.type = "button";
+    row.append(move, get, del);
+    info.append(el("h3", "", f.title), el("p", "from", `${FROM[f.id.split("-")[0]]}, ${mb(f.size)}, ${f.uploaded ? "uploaded " + day(f.uploaded) : "finished " + day(f.added)}`), el("p", "about", f.description), row);
+    box.append(video, info); c = cards[f.id] = {mark, box, video, get};
+  }
+  c.get.href = f.download;                                   // links run out after 12 hours, so take the new ones
+  if (c.video.paused && !c.video.currentTime) { if (f.poster) c.video.poster = f.poster; c.video.src = f.video; }
+  return c.box;
+}
+function fill(where, films, empty) {
+  const want = films.length ? films.map(card) : [el("p", "none", empty)], box = $(where);
+  if (want.length !== box.children.length || want.some((x, i) => x !== box.children[i])) box.replaceChildren(...want);
+}
+function paint() {
+  $("#lock").hidden = !!key; $("#films").hidden = !key || !shown; $("#foot").hidden = $("#bye").hidden = !key;
+  town(shown?.films.length || 0);
+  if (!shown) return;
+  for (const id in cards) if (!shown.films.some(f => f.id === id)) { cards[id].video.pause(); delete cards[id]; }
+  fill("#ready", shown.films.filter(f => !f.uploaded), "Nothing waiting. Finished films show up here by themselves.");
+  fill("#posted", shown.films.filter(f => f.uploaded).sort((a, b) => b.uploaded - a.uploaded), "Films you mark as uploaded move here.");
+  $("#foot").textContent = `${(shown.used / 1e9).toFixed(1)} of ${(shown.cap / 1e9).toFixed(1)} GB used`;
+}
+async function go() {
+  if (document.hidden || !key) return;
+  try { shown = await ask("GET", "/films"); oops(); } catch (e) { if (shown) oops(why(e)); else $("#foot").textContent = why(e); if (!shown) return; }
+  paint();
+}
+signIn(() => { paint(); go(); }); setInterval(go, 60e3);
+document.addEventListener("visibilitychange", go);
+</script>
+</body>
+</html>

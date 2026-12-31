@@ -5,83 +5,10 @@
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>Progress</title>
 <meta name="description" content="What is being made right now.">
-<style>
-@font-face{font-family:Fredoka;src:url(fonts/fredoka.woff2) format("woff2");font-weight:300 700;font-display:swap}
-:root{color-scheme:dark;--ground:#1b2140;--screen:#111630;--line:#353d68;--text:#f7f3ff;--soft:#c9c8e6;--dim:#a5a7cf;--glow:#ffc76b;--ink:#3a1c2e;--done:#8fe0b0}
-*{box-sizing:border-box}
-body{margin:0;background:var(--ground);color:var(--text);font:16px/1.5 "Segoe UI",system-ui,sans-serif}
-h1,h2,.pct,.who b{font-family:Fredoka,"Segoe UI",system-ui,sans-serif}
-header{position:relative;height:270px;overflow:hidden;background:linear-gradient(#28306a 0%,#5b4a8c 38%,#c4647f 70%,#ffb072 100%)}
-h1{position:relative;max-width:1120px;margin:auto;padding:36px 24px 0;font-size:clamp(28px,4.6vw,42px);font-weight:600;line-height:1.1;text-wrap:balance}
-#town{position:absolute;left:0;bottom:-1px;width:100%;height:150px;fill:var(--ground)}
-#town .w{fill:#2c3462}
-#town .w.on{fill:var(--glow)}
-main{max-width:1120px;margin:auto;padding:36px 24px 0;display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));gap:56px 64px}
-section{min-width:0;display:grid;grid-template-columns:190px minmax(0,1fr);grid-template-rows:auto 1fr;gap:0 28px;align-items:start}
-.screen{grid-row:1/3;position:relative;aspect-ratio:9/16;border-radius:20px;overflow:hidden;background:var(--screen);box-shadow:0 0 0 5px #0c1026}
-.fill{position:absolute;inset:auto 0 0;overflow:hidden;background:linear-gradient(#ffd489,#ff9f7a);transition:height 1s}
-.pct{position:absolute;left:0;right:0;bottom:0;aspect-ratio:9/16;display:grid;place-items:center;font-size:52px;font-weight:600;font-variant-numeric:tabular-nums}
-.fill .pct{color:var(--ink)}
-.screen img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
-.screen.pic .pct{aspect-ratio:auto;bottom:10px;font-size:22px;text-shadow:0 1px 6px #000,0 0 2px #000}
-.screen.pic .fill{height:auto!important;top:auto;left:0;right:auto;width:var(--p);bottom:0;min-height:6px}
-.screen.pic .fill .pct{display:none}
-audio{display:block;width:100%;margin-top:14px}
-form{max-width:1120px;margin:auto;padding:36px 24px 0}
-[hidden]{display:none!important}
-label{display:block;margin:14px 0 6px;color:var(--soft)}
-#lock input,#lock button{display:block;width:min(100%,320px)}
-#lock button{margin-top:20px}
-input,button{font:inherit;border-radius:10px;padding:9px 14px;border:2px solid var(--line)}
-input{background:var(--screen);color:var(--text)}
-button{background:var(--glow);border-color:var(--glow);color:var(--ink);font-weight:600;cursor:pointer}
-button:disabled{opacity:.6;cursor:wait}
-footer{display:flex;flex-wrap:wrap;gap:4px 18px}
-#bye{padding:0;border:0;border-radius:4px;background:none;color:var(--soft);font-weight:400;text-decoration:underline}
-:focus-visible{outline:3px solid #fff;outline-offset:2px}
-#say{margin-top:8px;color:var(--soft)}
-#say a{color:var(--glow)}
-.who{display:flex;flex-wrap:wrap;justify-content:space-between;gap:0 16px;align-items:baseline;color:var(--dim);font-size:15px}
-.who b{color:var(--glow);font-size:19px;font-weight:500}
-.stale .who span{color:var(--glow)}
-h2{font-size:28px;font-weight:600;line-height:1.15;margin:2px 0 8px;overflow-wrap:anywhere;text-wrap:balance}
-p{margin:0;overflow-wrap:anywhere}
-.now{color:var(--soft)}
-.count{margin-top:12px;font-variant-numeric:tabular-nums}
-.left{color:var(--soft)}
-.plain{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));grid-template-rows:auto;gap:18px 64px}
-.plain ol{grid-column:auto;margin:0}
-.plain .who h2{color:var(--glow);margin:0}
-.big{font:600 52px/1.1 Fredoka,"Segoe UI",system-ui,sans-serif;margin:10px 0 12px;font-variant-numeric:tabular-nums}
-.bar{height:16px;border-radius:8px;background:var(--screen);box-shadow:0 0 0 3px #0c1026;overflow:hidden}
-.bar b{display:block;height:100%;background:linear-gradient(90deg,#ff9f7a,#ffd489);transition:width 1s}
-ol{grid-column:2;list-style:none;margin:18px 0 0;padding:0}
-li{position:relative;padding:5px 0 5px 32px;overflow-wrap:anywhere}
-li::before{content:"";position:absolute;left:3px;top:9px;width:16px;height:16px;border-radius:50%;border:2px solid var(--line)}
-li.next{color:var(--dim)}
-li.done::before{border-color:var(--done);background:var(--done)}
-li.done::after{content:"";position:absolute;left:9px;top:12px;width:5px;height:9px;border:solid var(--ground);border-width:0 2px 2px 0;transform:rotate(42deg)}
-li.now{font-weight:600;color:var(--glow)}
-li.now::before{border-color:var(--glow);background:var(--glow);animation:glow 2s ease-in-out infinite}
-li.paused{color:var(--text);font-weight:600}
-li.paused::before{border-color:var(--soft)}
-li.paused::after{content:"";position:absolute;left:9px;top:15px;width:4px;height:8px;border:solid var(--soft);border-width:0 2px}
-li.paused .part b{background:var(--soft)}
-@keyframes glow{50%{box-shadow:0 0 0 6px #ffc76b33}}
-.part{display:block;color:var(--soft);font-weight:400;font-size:14.5px;font-variant-numeric:tabular-nums}
-.part i{display:block;height:6px;margin:5px 0 4px;border-radius:3px;background:var(--line);overflow:hidden}
-.part i b{display:block;height:100%;border-radius:3px;background:var(--glow)}
-.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-footer{max-width:1120px;margin:auto;padding:44px 24px 40px;color:var(--dim);font-size:14px}
-@media (max-width:520px){
-header{height:230px}#town{height:120px}
-section:not(.plain){grid-template-columns:116px minmax(0,1fr);gap:0 18px}
-.screen{grid-row:1}.pct{font-size:32px}h2{font-size:23px}ol{grid-column:1/-1}}
-@media (prefers-reduced-motion:reduce){li.now::before{animation:none}.fill{transition:none}}
-</style>
+<link rel="stylesheet" href="site.css">
 </head>
 <body>
-<header><h1>What’s in the works</h1><svg id="town" viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg></header>
+<header><h1>What’s in the works</h1><nav><a href="./" aria-current="page">Progress</a><a href="films.html">Films</a></nav><svg id="town" viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg></header>
 <form id="lock" hidden>
 <h2>Sign in</h2>
 <label for="user">Username</label>
@@ -93,22 +20,16 @@ section:not(.plain){grid-template-columns:116px minmax(0,1fr);gap:0 18px}
 </form>
 <main id="chats" hidden></main>
 <footer><span id="foot" role="status">Loading…</span><button id="bye" type="button" hidden>Log out</button></footer>
+<script src="site.js"></script>
 <script>
 const REPO = "Saucekue/saucekue.github.io";
 const CHATS = [["town", "Town"], ["town2", "Town2"], ["vesper", "Vesper", true]];      // true: one percentage and the stages, no picture or voice
 const EVERY = 90e3;            // GitHub allows 60 anonymous lookups an hour; this uses 40
 const STALE = 15 * 60;         // seconds without news before we say so
 const WORDS = {done: "Done", now: "Working on it", next: "Not started"};
-const LOGIN = {salt: "/MvvArd3hK5qh5zzHaEMOw==", rounds: 600000, test: "FwbvaoxgwQkq2Kej4ZFOnvqGXa9+Kv6KrNKKw0ZR"};      // opens only with the right login
 const seen = {};
 
-const el = (tag, cls, text) => { const e = document.createElement(tag); if (cls) e.className = cls; if (text != null) e.textContent = text; return e; };
 const num = n => n.toLocaleString("en");
-function span(s) {
-  const m = Math.max(1, Math.round(s / 60)), h = Math.floor(m / 60), d = Math.floor(h / 24);
-  return d ? `${d} d ${h % 24} h` : h ? `${h} h ${m % 60} min` : `${m} min`;
-}
-
 // Branch names are cached for five minutes by GitHub, commit ids never go out of date, so ask for the ids first.
 async function commits() {
   try {
@@ -132,25 +53,7 @@ for (const [id, , plain] of CHATS) {
   parts[id] = {box, screen, text, voice, list}; media[id] = {};
 }
 
-// Everything arrives encrypted (AES-GCM). After one login this browser keeps the key made from it, in a form
-// that can be used but not read out; the password itself is never kept.
-const $ = q => document.querySelector(q), bytes = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
-let key = null; const commit = {}, latest = {};
-function store(mode, run) {
-  return new Promise((ok, no) => {
-    const o = indexedDB.open("town", 1); o.onupgradeneeded = () => o.result.createObjectStore("keys"); o.onerror = () => no(o.error);
-    o.onsuccess = () => { const q = run(o.result.transaction("keys", mode).objectStore("keys")); q.onsuccess = () => ok(q.result); q.onerror = () => no(q.error); };
-  }).catch(() => null);      // private windows may not allow it: then the login lasts until the tab closes
-}
-const cipher = (label, data) => [{name: "AES-GCM", iv: data.slice(0, 12), additionalData: new TextEncoder().encode(label)}, data.slice(12)];
-async function keyFrom(user, password) {
-  const raw = await crypto.subtle.importKey("raw", new TextEncoder().encode(user.trim().toLowerCase() + "\n" + password), "PBKDF2", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt: bytes(LOGIN.salt), iterations: LOGIN.rounds}, raw, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
-}
-async function fits(k) {
-  const [how, data] = cipher("site/check", bytes(LOGIN.test));
-  try { await crypto.subtle.decrypt(how, k, data); return true; } catch { return false; }
-}
+const commit = {}, latest = {};
 // null: couldn't be fetched. Throws OperationError when the key doesn't fit.
 async function unlock(id, kind, k) {
   const r = await fetch(`https://raw.githubusercontent.com/${REPO}/${commit[id] || "status-" + id}/${kind}.bin`);
@@ -183,15 +86,6 @@ async function openAll() {
   await Promise.all(CHATS.map(([id]) => open(id).then(() => other[id] = false, e => e.name === "OperationError" ? other[id] = true : failed = true)));
   return failed;
 }
-$("#lock").addEventListener("submit", async e => {
-  e.preventDefault(); const b = $("#lock button"); b.disabled = true; $("#say").textContent = "Signing in…";
-  const k = await keyFrom($("#user").value, $("#pw").value);
-  if (await fits(k)) { key = k; $("#pw").value = $("#say").textContent = ""; await store("readwrite", s => s.put(k, "key")); paint(); go(); }
-  else $("#say").textContent = "That username or password isn't right.";
-  b.disabled = false;
-});
-$("#bye").addEventListener("click", async () => { await store("readwrite", s => s.clear()); location.reload(); });
-
 function draw(id, name, d, plain) {
   const {box, screen, text, voice, list} = parts[id], who = el("div", "who");
   box.className = plain ? "plain" : "";
@@ -241,21 +135,7 @@ function draw(id, name, d, plain) {
   }));
 }
 
-// The town in the header: one window lights up for every finished step.
-function town() {
-  const all = CHATS.flatMap(([id]) => seen[id]?.steps || []), lit = all.filter(s => s[1] === "done").length;
-  const H = [[0,90,62,0],[84,70,92,1],[150,104,54,0],[250,66,80,1],[312,96,60,0],[404,74,100,1],[474,88,66,0],[561,68,128,2],[628,92,64,0],[716,72,94,1],[784,104,56,0],[884,68,84,1],[948,96,62,0],[1040,72,98,1],[1108,92,58,0]];
-  let shapes = "", spots = [];
-  for (const [x, w, h, roof] of H) {
-    const y = 150 - h;
-    shapes += `<path d="M${x} 150V${y}${roof === 1 ? `h${w}` : `l${w / 2} -${roof ? 22 : 24}l${w / 2} ${roof ? 22 : 24}`}V150z"/>`;
-    for (let r = y + 14; r < 128; r += 24) for (let c = x + 13; c < x + w - 18; c += 23) spots.push([c, r]);
-  }
-  // spread the lights over the whole town, starting near the middle so phones see them too
-  spots = spots.map((p, i) => [p, (i * 37) % 101 / 101 + Math.abs(p[0] - 600) / 500]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
-  document.querySelector("#town").innerHTML = shapes + spots.map(([x, y], i) => `<rect class="w${i < lit ? " on" : ""}" x="${x}" y="${y}" width="11" height="13" rx="2"/>`).join("");
-}
-const paint = () => { CHATS.forEach(([id, name, plain]) => draw(id, name, seen[id], plain)); town(); gate(); };
+const paint = () => { CHATS.forEach(([id, name, plain]) => draw(id, name, seen[id], plain)); town(CHATS.flatMap(([id]) => seen[id]?.steps || []).filter(s => s[1] === "done").length); gate(); };      // one window per finished step
 
 async function go() {
   if (document.hidden || !key) return;
@@ -264,15 +144,7 @@ async function go() {
   failed = await openAll() || failed; paint();
   document.querySelector("#foot").textContent = failed ? "Couldn't reach GitHub for the latest progress. Trying again shortly." : "This page refreshes by itself.";
 }
-async function start() {
-  if (window.isSecureContext) { const k = await store("readonly", s => s.get("key")); if (k && await fits(k)) key = k; }
-  else {
-    const a = el("a", "", "Open the secure page"); a.href = "https://" + location.host;
-    $("#say").replaceChildren(a, " to sign in. Signing in is switched off on this one."); for (const x of $("#lock").elements) x.disabled = true;
-  }
-  paint(); go(); setInterval(go, EVERY); setInterval(paint, 30e3);
-}
-start();
+signIn(() => { paint(); go(); }); setInterval(go, EVERY); setInterval(paint, 30e3);
 document.addEventListener("visibilitychange", go);
 </script>
 </body>

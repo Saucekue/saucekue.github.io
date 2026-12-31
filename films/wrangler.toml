@@ -1,0 +1,7 @@
+name = "films"
+main = "worker.js"
+compatibility_date = "2026-10-01"
+
+[[r2_buckets]]
+binding = "FILMS"
+bucket_name = "films"

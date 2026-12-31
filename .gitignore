@@ -1,3 +1,4 @@
 key.json
 settings.json
 __pycache__/
+.wrangler/
