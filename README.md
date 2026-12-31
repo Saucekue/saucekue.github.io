@@ -1,9 +1,10 @@
 # zeraphim.tech
 
-Shows what the Town and Town2 chats are working on.
+Shows what the Town and Town2 chats are working on, and how far Vesper is.
 
 - `index.html` is the whole site. GitHub Pages serves it from `main`.
 - `publisher/publish.py` runs on each PC. It reads the local progress page and puts the steps and frame counts on the branch `status-town` or `status-town2`. The site reads those branches, so progress updates don't rebuild it.
+- `publisher/vesper.py` does the same for Vesper on the branch `status-vesper`: only a percentage and the stages, read from one file.
 
 Everything is encrypted on the PC before it is uploaded: title, steps, frame counts, newest frame and the narrator's voice.
 The page asks for the owner's username and password once and then stays logged in on that device. Logging in only works on https.

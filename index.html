@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Town progress</title>
-<meta name="description" content="What Town and Town2 are working on right now.">
+<title>Progress</title>
+<meta name="description" content="What is being made right now.">
 <style>
 @font-face{font-family:Fredoka;src:url(fonts/fredoka.woff2) format("woff2");font-weight:300 700;font-display:swap}
 :root{color-scheme:dark;--ground:#1b2140;--screen:#111630;--line:#353d68;--text:#f7f3ff;--soft:#c9c8e6;--dim:#a5a7cf;--glow:#ffc76b;--ink:#3a1c2e;--done:#8fe0b0}
@@ -49,6 +49,12 @@ p{margin:0;overflow-wrap:anywhere}
 .now{color:var(--soft)}
 .count{margin-top:12px;font-variant-numeric:tabular-nums}
 .left{color:var(--soft)}
+.plain{grid-column:1/-1;grid-template-columns:repeat(auto-fit,minmax(min(100%,430px),1fr));grid-template-rows:auto;gap:18px 64px}
+.plain ol{grid-column:auto;margin:0}
+.plain .who h2{color:var(--glow);margin:0}
+.big{font:600 52px/1.1 Fredoka,"Segoe UI",system-ui,sans-serif;margin:10px 0 12px;font-variant-numeric:tabular-nums}
+.bar{height:16px;border-radius:8px;background:var(--screen);box-shadow:0 0 0 3px #0c1026;overflow:hidden}
+.bar b{display:block;height:100%;background:linear-gradient(90deg,#ff9f7a,#ffd489);transition:width 1s}
 ol{grid-column:2;list-style:none;margin:18px 0 0;padding:0}
 li{position:relative;padding:5px 0 5px 32px;overflow-wrap:anywhere}
 li::before{content:"";position:absolute;left:3px;top:9px;width:16px;height:16px;border-radius:50%;border:2px solid var(--line)}
@@ -69,13 +75,13 @@ li.paused .part b{background:var(--soft)}
 footer{max-width:1120px;margin:auto;padding:44px 24px 40px;color:var(--dim);font-size:14px}
 @media (max-width:520px){
 header{height:230px}#town{height:120px}
-section{grid-template-columns:116px minmax(0,1fr);gap:0 18px}
+section:not(.plain){grid-template-columns:116px minmax(0,1fr);gap:0 18px}
 .screen{grid-row:1}.pct{font-size:32px}h2{font-size:23px}ol{grid-column:1/-1}}
 @media (prefers-reduced-motion:reduce){li.now::before{animation:none}.fill{transition:none}}
 </style>
 </head>
 <body>
-<header><h1>What Town and Town2 are making</h1><svg id="town" viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg></header>
+<header><h1>What’s in the works</h1><svg id="town" viewBox="0 0 1200 150" preserveAspectRatio="xMidYMax slice" aria-hidden="true"></svg></header>
 <form id="lock" hidden>
 <h2>Sign in</h2>
 <label for="user">Username</label>
@@ -89,7 +95,7 @@ section{grid-template-columns:116px minmax(0,1fr);gap:0 18px}
 <footer><span id="foot" role="status">Loading…</span><button id="bye" type="button" hidden>Log out</button></footer>
 <script>
 const REPO = "Saucekue/saucekue.github.io";
-const CHATS = [["town", "Town"], ["town2", "Town2"]];
+const CHATS = [["town", "Town"], ["town2", "Town2"], ["vesper", "Vesper", true]];      // true: one percentage and the stages, no picture or voice
 const EVERY = 90e3;            // GitHub allows 60 anonymous lookups an hour; this uses 40
 const STALE = 15 * 60;         // seconds without news before we say so
 const WORDS = {done: "Done", now: "Working on it", next: "Not started"};
@@ -120,9 +126,9 @@ async function load(id, sha) {
 
 // One set of boxes per chat that stays in place, so a repaint never stops the voice.
 const parts = {}, media = {};
-for (const [id] of CHATS) {
+for (const [id, , plain] of CHATS) {
   const box = el("section"), screen = el("div", "screen"), info = el("div"), text = el("div"), voice = el("div"), list = el("ol");
-  info.append(text, voice); box.append(screen, info, list); document.querySelector("#chats").append(box);
+  info.append(text, voice); box.append(...(plain ? [] : [screen]), info, list); document.querySelector("#chats").append(box);
   parts[id] = {box, screen, text, voice, list}; media[id] = {};
 }
 
@@ -186,37 +192,43 @@ $("#lock").addEventListener("submit", async e => {
 });
 $("#bye").addEventListener("click", async () => { await store("readwrite", s => s.clear()); location.reload(); });
 
-function draw(id, name, d) {
+function draw(id, name, d, plain) {
   const {box, screen, text, voice, list} = parts[id], who = el("div", "who");
-  box.className = "";
-  who.append(el("b", "", name));
+  box.className = plain ? "plain" : "";
+  who.append(el(plain ? "h2" : "b", "", name));
   if (!d) { text.replaceChildren(who, el("p", "now", other[id] ? "This PC is logged in with a different password." : "No progress sent yet.")); return; }
   const steps = d.steps || [], done = steps.filter(s => s[1] === "done").length;
   // Between videos nothing is sent, so old news about a finished video is normal.
-  const age = Date.now() / 1000 - d.updated, over = steps.length > 0 && done === steps.length, stale = !over && age > STALE;
+  const age = Date.now() / 1000 - d.updated, over = steps.length > 0 && done === steps.length, stale = !plain && !over && age > STALE;      // the plain one sends only when something changed
   if (stale) box.classList.add("stale");
   const paused = s => s[1] === "now" && /^paused\b/i.test(s[2]?.note || "");      // a note that starts with "paused"
   const resting = steps.some(paused) && !steps.some(s => s[1] === "now" && !paused(s));
-  who.append(el("span", "", resting && !stale ? "Paused" : over ? "No video in progress" : stale ? `No news for ${span(age)}` : age < 90 ? "Updated just now" : `Updated ${span(age)} ago`));
+  who.append(el("span", "", resting && !stale ? "Paused" : over ? plain ? "Finished" : "No video in progress" : stale ? `No news for ${span(age)}` : age < 90 ? "Updated just now" : `Updated ${span(age)} ago`));
   const frames = d.total > 0 && d.frames > 0, a = frames ? d.frames : done, b = (frames ? d.total : steps.length) || 1;
   // A step can carry its own progress; the render step takes it from the frames.
   const part = ([text, state, p]) => state !== "now" ? null : p?.total > 0 || p?.note ? p : frames && /render/i.test(text) ? {done: d.frames, total: d.total, unit: "frames"} : null;
   const share = p => p?.total > 0 ? Math.min(1, (p.done || 0) / p.total) : 0;
   const begun = frames ? 0 : steps.reduce((n, s) => n + share(part(s)), 0);
-  const pct = Math.min(100, Math.floor(100 * (a + begun) / b)), left = d.left ? d.left - age : 0;
+  const pct = plain && d.percent >= 0 ? Math.min(100, d.percent) : Math.min(100, Math.floor(100 * (a + begun) / b)), left = d.left ? d.left - age : 0;
 
-  const fill = el("div", "fill"), pic = media[id].shot;
-  screen.setAttribute("role", "progressbar"); screen.setAttribute("aria-valuenow", pct); screen.setAttribute("aria-label", `${name} progress`);
-  fill.style.height = pct + "%"; fill.append(el("div", "pct", pct + "%"));     // dark number where it is filled, light where not
-  screen.style.setProperty("--p", pct + "%"); screen.classList.toggle("pic", !!pic);
-  screen.replaceChildren(...(pic ? [pic.node] : []), fill, el("div", "pct", pct + "%"));
-  if (!pic) screen.append(fill);
-
-  text.replaceChildren(who, el("h2", "", (d.title || "Untitled").replace(/ progress$/i, "")), el("p", "now", d.now || ""),
-    el("p", "count", frames ? `${num(a)} of ${num(b)} frames rendered` : `${a} of ${b} steps done`));
-  const more = over ? `Last video, updated ${span(age)} ago` : !stale && !resting && a < b && left > 0 ? `About ${span(left)} left on the render` : "";
-  if (more) text.append(el("p", "left", more));
-  const v = media[id].voice?.node; if (v !== voice.firstChild) voice.replaceChildren(...(v ? [v] : []));
+  if (plain) {
+    const bar = el("div", "bar"), full = el("b"); full.style.width = pct + "%"; bar.append(full);
+    bar.setAttribute("role", "progressbar"); bar.setAttribute("aria-valuenow", pct); bar.setAttribute("aria-label", `${name} progress`);
+    text.replaceChildren(who, el("p", "big", pct + "%"), bar, el("p", "count", `${done} of ${steps.length} stages done`));
+  } else video();
+  function video() {
+    const fill = el("div", "fill"), pic = media[id].shot;
+    screen.setAttribute("role", "progressbar"); screen.setAttribute("aria-valuenow", pct); screen.setAttribute("aria-label", `${name} progress`);
+    fill.style.height = pct + "%"; fill.append(el("div", "pct", pct + "%"));     // dark number where it is filled, light where not
+    screen.style.setProperty("--p", pct + "%"); screen.classList.toggle("pic", !!pic);
+    screen.replaceChildren(...(pic ? [pic.node] : []), fill, el("div", "pct", pct + "%"));
+    if (!pic) screen.append(fill);
+    text.replaceChildren(who, el("h2", "", (d.title || "Untitled").replace(/ progress$/i, "")), el("p", "now", d.now || ""),
+      el("p", "count", frames ? `${num(a)} of ${num(b)} frames rendered` : `${a} of ${b} steps done`));
+    const more = over ? `Last video, updated ${span(age)} ago` : !stale && !resting && a < b && left > 0 ? `About ${span(left)} left on the render` : "";
+    if (more) text.append(el("p", "left", more));
+    const v = media[id].voice?.node; if (v !== voice.firstChild) voice.replaceChildren(...(v ? [v] : []));
+  }
   list.replaceChildren(...steps.map(s => {
     const [t, state] = s, p = part(s), li = el("li", paused(s) ? "paused" : state in WORDS ? state : "next", t); li.append(el("span", "sr", ": " + (paused(s) ? "Paused" : WORDS[state] || WORDS.next)));
     if (p) {
@@ -243,7 +255,7 @@ function town() {
   spots = spots.map((p, i) => [p, (i * 37) % 101 / 101 + Math.abs(p[0] - 600) / 500]).sort((p, q) => p[1] - q[1]).map(p => p[0]);
   document.querySelector("#town").innerHTML = shapes + spots.map(([x, y], i) => `<rect class="w${i < lit ? " on" : ""}" x="${x}" y="${y}" width="11" height="13" rx="2"/>`).join("");
 }
-const paint = () => { CHATS.forEach(([id, name]) => draw(id, name, seen[id])); town(); gate(); };
+const paint = () => { CHATS.forEach(([id, name, plain]) => draw(id, name, seen[id], plain)); town(); gate(); };
 
 async function go() {
   if (document.hidden || !key) return;
