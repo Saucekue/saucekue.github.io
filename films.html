@@ -137,7 +137,7 @@ async function syncNow() {
   }
   paint();
 }
-let line = Promise.resolve(); const sync = () => line = line.then(syncNow);      // one after the other
+let line = Promise.resolve(), busy = 0; const sync = () => { busy++; return line = line.then(syncNow).finally(() => busy--); };      // one after the other
 
 $("#all").addEventListener("click", () => $("#join").showModal());
 $("#nojoin").addEventListener("click", () => $("#join").close());
@@ -181,7 +181,7 @@ function fill(where, films, empty) {
 function paint() {
   const loaded = Object.keys(lists).length > 0, done = marks();
   $("#lock").hidden = !!key; $("#films").hidden = !key || !loaded; $("#foot").hidden = $("#bye").hidden = !key;
-  $("#foot").textContent = trouble || {on: "Moving and deleting shows on every device.", late: "Your last change isn't shared yet. Trying again shortly."}[state] || "";
+  const say = trouble || {on: "Moving and deleting shows on every device.", late: "Your last change isn't shared yet. Trying again shortly."}[state] || ""; if ($("#foot").textContent !== say) $("#foot").textContent = say;      // screen readers read it out again otherwise
   $("#note").hidden = !(state === "none" || state === "dead");
   $("#why").textContent = (state === "dead" ? "The GitHub key stopped working. " : "") + "Films you move or delete only change on this device until the site has a GitHub key.";
   const films = CHATS.flatMap(([chat, from]) => Object.entries(lists[chat] || {}).map(([n, f]) => ({...f, id: `${chat}-${n}`, from}))).flatMap(f => {
@@ -210,7 +210,7 @@ async function go() {
   }));
   trouble = failed; paint();
 }
-signIn(() => { paint(); go(); sync(); }); setInterval(go, 120e3); setInterval(() => document.hidden || sync(), 30e3);
+signIn(() => { paint(); go(); sync(); }); setInterval(go, 120e3); setInterval(() => document.hidden || busy || sync(), 5e3);      // GitHub allows 5000 an hour, enough for 6 open pages
 document.addEventListener("visibilitychange", () => { go(); if (!document.hidden) sync(); });
 </script>
 </body>
