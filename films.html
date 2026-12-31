@@ -12,6 +12,8 @@ main>h2{margin:0 0 20px}
 .films+h2{margin-top:56px}
 .films{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,440px),1fr));gap:24px;align-items:start}
 article{min-width:0;padding:22px 24px 24px;border-radius:20px;background:#242b52}
+.pic{display:grid;grid-template-columns:170px minmax(0,1fr);gap:0 24px;align-items:start}
+.pic img{display:block;width:100%;aspect-ratio:9/16;object-fit:cover;border-radius:14px;background:var(--screen)}
 h3{font:600 23px/1.2 Fredoka,"Segoe UI",system-ui,sans-serif;margin:0 0 4px;overflow-wrap:anywhere;text-wrap:balance}
 .from{color:var(--soft);font-size:15px}
 .about{margin-top:14px;white-space:pre-line}
@@ -21,6 +23,7 @@ h3{font:600 23px/1.2 Fredoka,"Segoe UI",system-ui,sans-serif;margin:0 0 4px;over
 .do .main{background:var(--glow);border-color:var(--glow);color:var(--ink)}
 .do .del{color:#ffb3a8}
 .none{color:var(--soft)}
+@media (max-width:520px){.pic{grid-template-columns:minmax(0,1fr)}.pic img{width:180px;margin-bottom:18px}}
 </style>
 </head>
 <body>
@@ -46,7 +49,7 @@ h3{font:600 23px/1.2 Fredoka,"Segoe UI",system-ui,sans-serif;margin:0 0 4px;over
 <script>
 const RAW = "https://raw.githubusercontent.com/Saucekue/saucekue.github.io/films-";
 const CHATS = [["town", "Town"], ["town2", "Town2"]];
-const lists = {}, cards = {};
+const lists = {}, cards = {}, pictures = {};      // pictures: id to a link inside this page
 let trouble = "Loading…";
 
 // What the buttons did is kept in this browser: {"town2-34": {to: "uploaded" | "ready" | "deleted", at: time}}.
@@ -61,13 +64,14 @@ const copy = (text, what) => button("", text, async b => {
   setTimeout(() => b.textContent = text, 1500);
 });
 function card(f) {
-  const mk = JSON.stringify(f); if (cards[f.id]?.mk === mk) return cards[f.id].box;
-  const box = el("article"), row = el("div", "do");
+  const src = pictures[f.picture], mk = JSON.stringify([f, src]); if (cards[f.id]?.mk === mk) return cards[f.id].box;
+  const box = el("article", src ? "pic" : ""), info = el("div"), row = el("div", "do");
   row.append(copy("Copy title", f.title), copy("Copy description", f.description),
     button(f.uploaded ? "" : "main", f.uploaded ? "Move back" : "Mark as uploaded", () => mark(f.id, f.uploaded ? "ready" : "uploaded")),
     button("del", "Delete", () => { if (confirm(`Delete "${f.title}" from this page?`)) mark(f.id, "deleted"); }));
-  box.append(el("h3", "", f.title), el("p", "from", `${f.from}, ${f.uploaded ? "uploaded " + day(f.uploaded) : "finished " + day(f.added)}`), el("p", "about", f.description), row);
-  cards[f.id] = {mk, box}; return box;
+  if (src) { const im = el("img"); im.src = src; im.alt = "Picture from the film"; box.append(im); }
+  info.append(el("h3", "", f.title), el("p", "from", `${f.from}, ${f.uploaded ? "uploaded " + day(f.uploaded) : "finished " + day(f.added)}`), el("p", "about", f.description), row);
+  box.append(info); cards[f.id] = {mk, box}; return box;
 }
 function fill(where, films, empty) {
   const want = films.length ? films.map(card) : [el("p", "none", empty)], box = $(where);
@@ -85,6 +89,7 @@ function paint() {
   fill("#ready", films.filter(f => !f.uploaded).sort((a, b) => b.added - a.added), "Nothing waiting. Finished films show up here by themselves.");
   fill("#posted", films.filter(f => f.uploaded).sort((a, b) => b.uploaded - a.uploaded), "Films you mark as uploaded move here.");
 }
+async function unlock(r, label) { const [how, data] = cipher(label, new Uint8Array(await r.arrayBuffer())); return crypto.subtle.decrypt(how, key, data); }
 async function go() {
   if (document.hidden || !key) return;
   let failed = "";
@@ -93,8 +98,11 @@ async function go() {
       const r = await fetch(`${RAW}${chat}/films.bin`);
       if (r.status === 404) { lists[chat] = {}; return; }      // nothing sent yet
       if (!r.ok) throw new Error(r.status);
-      const [how, data] = cipher(`${chat}/films`, new Uint8Array(await r.arrayBuffer()));
-      lists[chat] = JSON.parse(new TextDecoder().decode(await crypto.subtle.decrypt(how, key, data)));
+      lists[chat] = JSON.parse(new TextDecoder().decode(await unlock(r, `${chat}/films`))); paint();      // text first, pictures as they come
+      await Promise.all(Object.values(lists[chat]).filter(f => f.picture && !pictures[f.picture]).map(async f => {
+        const p = await fetch(`${RAW}${chat}/${f.picture}.bin`); if (!p.ok) return;
+        pictures[f.picture] = URL.createObjectURL(new Blob([await unlock(p, `${chat}/picture`)], {type: "image/jpeg"})); paint();
+      }));
     } catch (e) { failed = e.name === "OperationError" ? `${name}'s PC is logged in with a different password.` : "Couldn't reach GitHub for the newest films. Trying again shortly."; }
   }));
   trouble = failed; paint();
