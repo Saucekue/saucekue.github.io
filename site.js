@@ -18,9 +18,9 @@ function store(mode, run) {
   }).catch(() => null);      // private windows may not allow it: then the login lasts until the tab closes
 }
 const cipher = (label, data) => [{name: "AES-GCM", iv: data.slice(0, 12), additionalData: new TextEncoder().encode(label)}, data.slice(12)];
-async function keyFrom(user, password) {
+async function keyFrom(user, password, may = ["decrypt"]) {
   const raw = await crypto.subtle.importKey("raw", new TextEncoder().encode(user.trim().toLowerCase() + "\n" + password), "PBKDF2", false, ["deriveKey"]);
-  return crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt: bytes(LOGIN.salt), iterations: LOGIN.rounds}, raw, {name: "AES-GCM", length: 256}, false, ["decrypt"]);
+  return crypto.subtle.deriveKey({name: "PBKDF2", hash: "SHA-256", salt: bytes(LOGIN.salt), iterations: LOGIN.rounds}, raw, {name: "AES-GCM", length: 256}, false, may);
 }
 async function fits(k) {
   const [how, data] = cipher("site/check", bytes(LOGIN.test));

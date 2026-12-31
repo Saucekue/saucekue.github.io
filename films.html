@@ -23,6 +23,17 @@ h3{font:600 23px/1.2 Fredoka,"Segoe UI",system-ui,sans-serif;margin:0 0 4px;over
 .do .main{background:var(--glow);border-color:var(--glow);color:var(--ink)}
 .do .del{color:#ffb3a8}
 .none{color:var(--soft)}
+#all{padding:0;border:0;border-radius:4px;background:none;color:var(--glow);font-weight:400;text-decoration:underline}
+dialog{width:min(440px,calc(100vw - 32px));padding:26px 28px 28px;border:0;border-radius:20px;background:#242b52;color:var(--text)}
+dialog::backdrop{background:#0c1026cc}
+dialog ol{margin:14px 0 0;padding:0 0 0 20px;list-style:decimal}
+dialog li{padding:3px 0}
+dialog li::before{display:none}
+dialog a{color:var(--glow)}
+dialog form{padding:0}
+dialog input{display:block;width:100%}
+dialog .do button{padding:9px 16px}
+#told{margin-top:12px;color:var(--glow)}
 @media (max-width:520px){.pic{grid-template-columns:minmax(0,1fr)}.pic img{width:180px;margin-bottom:18px}}
 </style>
 </head>
@@ -44,18 +55,106 @@ h3{font:600 23px/1.2 Fredoka,"Segoe UI",system-ui,sans-serif;margin:0 0 4px;over
 <h2>Uploaded</h2>
 <div class="films" id="posted"></div>
 </main>
-<footer><span id="foot" role="status" hidden>Loading…</span><button id="bye" type="button" hidden>Log out</button></footer>
-<script src="site.js"></script>
+<footer><span id="foot" role="status" hidden>Loading…</span><button id="all" type="button" hidden>Make it work for everyone</button><button id="bye" type="button" hidden>Log out</button></footer>
+<dialog id="join" aria-labelledby="joint">
+<h2 id="joint">Make it work for everyone</h2>
+<p>Do this once. After that, moving or deleting a film shows on every device.</p>
+<ol>
+<li><a href="https://github.com/settings/tokens/new?scopes=gist&amp;description=zeraphim.tech%20films" target="_blank" rel="noopener">Open GitHub's key page</a> and sign in as the owner of this site.</li>
+<li>Leave only <b>gist</b> ticked and set the expiration to <b>No expiration</b>.</li>
+<li>Press <b>Generate token</b>, copy the key and paste it here.</li>
+</ol>
+<form id="joinf">
+<label for="ghk">GitHub key</label>
+<input id="ghk" type="password" autocomplete="off" spellcheck="false" required>
+<label for="user2">Username for this site</label>
+<input id="user2" autocomplete="username" autocapitalize="none" spellcheck="false" required>
+<label for="pw2">Password for this site</label>
+<input id="pw2" type="password" autocomplete="current-password" required>
+<p id="told" role="status" hidden></p>
+<div class="do"><button class="main">Turn on</button><button type="button" id="nojoin">Cancel</button></div>
+</form>
+</dialog>
+<script src="site.js?v=2"></script>
 <script>
 const RAW = "https://raw.githubusercontent.com/Saucekue/saucekue.github.io/films-";
 const CHATS = [["town", "Town"], ["town2", "Town2"]];
 const lists = {}, cards = {}, pictures = {};      // pictures: id to a link inside this page
 let trouble = "Loading…";
 
-// What the buttons did is kept in this browser: {"town2-34": {to: "uploaded" | "ready" | "deleted", at: time}}.
-// A chat can move a film too; whoever did it last counts.
+// What the buttons did: {"town2-34": {to: "uploaded" | "ready" | "deleted", at: time}}. The newest click counts, and a chat
+// can move a film too. Each browser keeps a copy; the shared one is in a gist of the site's owner, see below.
 const marks = () => { try { return JSON.parse(localStorage.getItem("films")) || {}; } catch { return {}; } };
-function mark(id, to) { try { localStorage.setItem("films", JSON.stringify({...marks(), [id]: {to, at: Date.now()}})); } catch { alert("This browser doesn't allow the page to remember that."); } paint(); }
+const keep = m => { try { localStorage.setItem("films", JSON.stringify(m)); return true; } catch { return false; } };
+function mark(f, to) {
+  const m = marks(), at = Math.max(Date.now(), (m[f.id]?.at || 0) + 1, f.changed + 1);      // also right when a device's clock is behind
+  if (!keep({...m, [f.id]: {to, at}})) alert("This browser doesn't allow the page to remember that.");
+  paint(); sync();
+}
+
+// The gist holds two locked texts: the GitHub key, which can only change gists, locked with the site's login; and the
+// clicks, locked with that key. So everybody who can sign in here can move films, and nobody else can read or change it.
+const GITHUB = "https://api.github.com", OWNER = "Saucekue", FILE = "zeraphim-films.json";
+const utf8 = t => new TextEncoder().encode(t), plain = b => new TextDecoder().decode(b);
+let share = null, state = "looking", looked = 0;      // state: looking, none, on, late (not saved yet), dead (the key was removed)
+async function github(token, method, path, data) {
+  const r = await fetch(GITHUB + path, {method, cache: "no-store", headers: {accept: "application/vnd.github+json", ...(token && {authorization: "Bearer " + token})}, body: data && JSON.stringify(data)});
+  if (!r.ok) throw Object.assign(new Error("GitHub " + r.status), {status: r.status}); return r;
+}
+async function seal(k, label, text) {
+  const iv = crypto.getRandomValues(new Uint8Array(12)), out = new Uint8Array(await crypto.subtle.encrypt({name: "AES-GCM", iv, additionalData: utf8(label)}, k, utf8(text)));
+  return btoa(String.fromCharCode(...iv, ...out));
+}
+async function unseal(k, label, text) { const [how, data] = cipher(label, bytes(text)); return plain(await crypto.subtle.decrypt(how, k, data)); }
+const clicksKey = async token => crypto.subtle.importKey("raw", await crypto.subtle.digest("SHA-256", utf8("films\n" + token)), "AES-GCM", false, ["encrypt", "decrypt"]);
+async function use(id, locked) { const token = await unseal(key, "site/key", locked); share = {id, locked, token, k: await clicksKey(token)}; }
+async function find() {
+  if (Date.now() - looked < 300e3) return; looked = Date.now();      // without a key GitHub allows few lookups
+  const g = (await (await github(null, "GET", `/users/${OWNER}/gists?per_page=100`)).json()).find(g => g.files[FILE]);
+  if (!g) { if (state !== "dead") state = "none"; return; }
+  await use(g.id, JSON.parse((await (await github(null, "GET", "/gists/" + g.id)).json()).files[FILE].content).key);
+}
+const newer = (a, b) => Object.keys(a).some(id => a[id].at > (b[id]?.at || 0));
+function merge(a, b) { const m = {...a}; for (const id in b) if (b[id].at > (m[id]?.at || 0)) m[id] = b[id]; return m; }
+async function save(token, k, id, locked, m) {
+  const data = {description: "Locked data of zeraphim.tech", files: {[FILE]: {content: JSON.stringify({key: locked, marks: await seal(k, "site/marks", JSON.stringify(m))})}}};
+  return (await (await github(token, id ? "PATCH" : "POST", id ? "/gists/" + id : "/gists", id ? data : {...data, public: true})).json()).id;
+}
+async function syncNow() {
+  if (!key) return;
+  try {
+    if (!share) await find(); if (!share) return;
+    const d = JSON.parse((await (await github(share.token, "GET", "/gists/" + share.id)).json()).files[FILE].content);
+    if (d.key !== share.locked) await use(share.id, d.key);      // the owner put in a new key
+    const theirs = JSON.parse(await unseal(share.k, "site/marks", d.marks)), all = merge(theirs, marks());
+    keep(all); if (newer(all, theirs)) await save(share.token, share.k, share.id, share.locked, all);
+    state = "on";
+  } catch (e) {
+    if (e.status === 401 || e.status === 404) { share = null; state = "dead"; }
+    else if (share) state = "late";
+  }
+  paint();
+}
+let line = Promise.resolve(); const sync = () => line = line.then(syncNow);      // one after the other
+
+$("#all").addEventListener("click", () => $("#join").showModal());
+$("#nojoin").addEventListener("click", () => $("#join").close());
+$("#joinf").addEventListener("submit", async e => {
+  e.preventDefault(); const b = $("#joinf .main"), tell = t => { $("#told").textContent = t; $("#told").hidden = !t; }; b.disabled = true; tell("Checking…");
+  try {
+    const token = $("#ghk").value.trim(), k = await keyFrom($("#user2").value, $("#pw2").value, ["encrypt", "decrypt"]);
+    if (!await fits(k)) throw "The username or password for this site isn't right.";
+    const me = await github(token, "GET", "/user").catch(e => { throw e.status === 401 ? "GitHub doesn't know this key. Copy it again, all of it." : "Couldn't reach GitHub. Try again."; });
+    const can = (me.headers.get("x-oauth-scopes") || "").split(",").map(x => x.trim()).filter(Boolean);
+    if (can.join() !== "gist") throw "This key isn't the right kind. Make a new one with only gist ticked, and delete this one on GitHub.";
+    if ((await me.json()).login.toLowerCase() !== OWNER.toLowerCase()) throw `This key is from another account. Sign in to GitHub as ${OWNER}.`;
+    const old = (await (await github(token, "GET", "/gists?per_page=100")).json()).find(g => g.files[FILE]);
+    await sync(); const locked = await seal(k, "site/key", token), ck = await clicksKey(token);
+    share = {id: await save(token, ck, old?.id, locked, marks()), locked, token, k: ck}; state = "on";
+    e.target.reset(); tell(""); $("#join").close(); paint();
+  } catch (x) { tell(typeof x === "string" ? x : "GitHub didn't accept that. Try again."); }
+  b.disabled = false;
+});
 
 const day = t => new Date(t).toLocaleDateString("en", {month: "short", day: "numeric"});
 function button(cls, text, run) { const b = el("button", cls, text); b.type = "button"; b.addEventListener("click", () => run(b)); return b; }
@@ -67,8 +166,8 @@ function card(f) {
   const src = pictures[f.picture], mk = JSON.stringify([f, src]); if (cards[f.id]?.mk === mk) return cards[f.id].box;
   const box = el("article", src ? "pic" : ""), info = el("div"), row = el("div", "do");
   row.append(copy("Copy title", f.title), copy("Copy description", f.description),
-    button(f.uploaded ? "" : "main", f.uploaded ? "Move back" : "Mark as uploaded", () => mark(f.id, f.uploaded ? "ready" : "uploaded")),
-    button("del", "Delete", () => { if (confirm(`Delete "${f.title}" from this page?`)) mark(f.id, "deleted"); }));
+    button(f.uploaded ? "" : "main", f.uploaded ? "Move back" : "Mark as uploaded", () => mark(f, f.uploaded ? "ready" : "uploaded")),
+    button("del", "Delete", () => { if (confirm(`Delete "${f.title}" from this page?`)) mark(f, "deleted"); }));
   if (src) { const im = el("img"); im.src = src; im.alt = "Picture from the film"; box.append(im); }
   info.append(el("h3", "", f.title), el("p", "from", `${f.from}, ${f.uploaded ? "uploaded " + day(f.uploaded) : "finished " + day(f.added)}`), el("p", "about", f.description), row);
   box.append(info); cards[f.id] = {mk, box}; return box;
@@ -80,7 +179,9 @@ function fill(where, films, empty) {
 function paint() {
   const loaded = Object.keys(lists).length > 0, done = marks();
   $("#lock").hidden = !!key; $("#films").hidden = !key || !loaded; $("#foot").hidden = $("#bye").hidden = !key;
-  $("#foot").textContent = trouble || "Moving and deleting is remembered on this device only.";
+  $("#foot").textContent = trouble || {looking: "", none: "Moving and deleting only counts on this device.", on: "Moving and deleting shows on every device.",
+    late: "Your last change isn't shared yet. Trying again shortly.", dead: "The GitHub key stopped working, so changes only count on this device."}[state];
+  $("#all").hidden = !key || !(state === "none" || state === "dead");
   const films = CHATS.flatMap(([chat, from]) => Object.entries(lists[chat] || {}).map(([n, f]) => ({...f, id: `${chat}-${n}`, from}))).flatMap(f => {
     const m = done[f.id]; if (!m || m.at < f.changed) return [f];
     return m.to === "deleted" ? [] : [{...f, uploaded: m.to === "uploaded" ? m.at : null}];
@@ -107,8 +208,8 @@ async function go() {
   }));
   trouble = failed; paint();
 }
-signIn(() => { paint(); go(); }); setInterval(go, 120e3);
-document.addEventListener("visibilitychange", go);
+signIn(() => { paint(); go(); sync(); }); setInterval(go, 120e3); setInterval(() => document.hidden || sync(), 30e3);
+document.addEventListener("visibilitychange", () => { go(); if (!document.hidden) sync(); });
 </script>
 </body>
 </html>
